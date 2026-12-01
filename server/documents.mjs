@@ -5,7 +5,7 @@ import {
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, readFile, writeFile, rm, realpath } from "node:fs/promises";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, relative } from "node:path";
 import { randomUUID } from "node:crypto";
 import {
   officeToPdf,
@@ -165,22 +165,21 @@ export class Documents {
       if (!committed) await rm(dir, { recursive: true, force: true });
     }
   }
-  async pagePath(reviewId) {
+  async pagePath(reviewId, { useConfiguredRoot = false } = {}) {
     const review = this.store.find(reviewId);
     const doc = review.document;
     if (!doc || !/^[a-f0-9-]{36}$/.test(doc.id) || !Number.isInteger(doc.page))
       throw new ApiError(404, "PDFページがありません。");
     // The configured state root may itself be a deployment symlink.
     // Resolve only that trusted root; document/image links must stay inside it.
-    const dir = resolve(
-      await realpath(this.store.stateDir),
-      "documents",
-      doc.id,
-    );
+    const stateRoot = await realpath(this.store.stateDir);
+    const dir = resolve(stateRoot, "documents", doc.id);
     const path = resolve(dir, `page-${doc.page}.png`);
     const actual = await realpath(path);
     if (dirname(actual) !== dir)
       throw new ApiError(403, "ページ画像を開けません。");
+    if (useConfiguredRoot)
+      return resolve(this.store.stateDir, relative(stateRoot, actual));
     return actual;
   }
   async image(reviewId) {
@@ -198,7 +197,7 @@ export class Documents {
       inputs.push({
         key: page.file,
         page: page.document.page,
-        image: await this.pagePath(page.id),
+        image: await this.pagePath(page.id, { useConfiguredRoot: true }),
         text: (await this.store.get(page.id)).content.slice(0, 8000),
       });
     return {
@@ -209,7 +208,8 @@ export class Documents {
         JSON.stringify(inputs),
         reviewContextPrompt(current.changeSet.reviewContext),
         "説明文やMarkdownを付けずJSONだけを返してください。全ページを含め、各ページ最大4件。keyをfilesのキーとして使います。severityはinfo/warning/danger。問題がないページも確認根拠を1件書いてください。",
-        '{"files":{"documents/<id>/page-1.txt":[{"heading":"見出し","summary":"内容","impact":"影響","review":"具体的な指摘と改善案","severity":"info","oldStart":0,"newStart":0}]}}',
+        "画像を確認でき、具体的な指摘箇所を特定したときだけ position を指定してください。左上を {x:0,y:0}、右下を {x:1,y:1} とする画像内の比率で、指摘箇所の中心を指定します。ページ全体の指摘、概要、位置が不明な指摘では position を省略してください。",
+        '{"files":{"documents/<id>/page-1.txt":[{"heading":"見出し","summary":"内容","impact":"影響","review":"具体的な指摘と改善案","severity":"info","position":{"x":0.4,"y":0.3}}]}}',
       ].join("\n\n"),
     };
   }

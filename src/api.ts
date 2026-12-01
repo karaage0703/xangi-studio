@@ -1,7 +1,26 @@
 import { parseXangiChatEvents } from "../shared/auto-review.mjs";
 
 export type Platform = "discord" | "slack" | "web";
-export type Mode = "preview" | "diff" | "edit";
+export type Mode = "preview" | "diff" | "edit" | "notes";
+export type TextAnchor = {
+  from: number;
+  quote: string;
+  prefix: string;
+  suffix: string;
+};
+export type ManuscriptNote = {
+  id: string;
+  baseVersion: string;
+  anchor: TextAnchor;
+  comment: string;
+};
+export type PagePosition = { x: number; y: number };
+export type PageNote = {
+  id: string;
+  baseVersion: string;
+  position: PagePosition;
+  comment: string;
+};
 export type Snapshot = {
   id: string;
   label: string;
@@ -16,6 +35,7 @@ export type Explanation = {
   severity: "info" | "warning" | "danger";
   oldStart: number;
   newStart: number;
+  position?: PagePosition;
 };
 export type SoftwareOverview = {
   summary: string;
@@ -65,6 +85,8 @@ export type ReviewSummary = {
   explanations?: Explanation[];
 };
 export type Review = ReviewSummary & {
+  manuscriptNotes?: ManuscriptNote[];
+  pageNotes?: PageNote[];
   before: string;
   content: string;
   version: string;

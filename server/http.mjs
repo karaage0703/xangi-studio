@@ -141,6 +141,18 @@ export function createServer({
             throw new ApiError(503, "xangi接続が未設定です。");
           return json(200, await artifactRequests.host.options());
         }
+        const noteMatch =
+          /^\/api\/reviews\/([\w-]{1,100})\/notes(?:\/([\w-]{1,100}))?$/.exec(
+            url.pathname,
+          );
+        if (noteMatch) {
+          const [, id, noteId] = noteMatch;
+          if (req.method === "POST" && !noteId)
+            return json(201, await store.addNote(id, await jsonBody(req)));
+          if (req.method === "DELETE" && noteId)
+            return json(200, await store.removeNote(id, noteId));
+          throw new ApiError(405, "この操作は対応していません。");
+        }
         const requestMatch = /^\/api\/reviews\/([\w-]{1,100})\/requests$/.exec(
           url.pathname,
         );

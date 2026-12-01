@@ -5,6 +5,7 @@ import { request } from "./api";
 import "./artifact-requests.css";
 
 type Work = {
+  purpose?: string;
   id: string;
   instruction: string;
   status: string;
@@ -48,6 +49,7 @@ export function ArtifactRequestsPanel({
   const active = works.some((w) =>
     ["dispatching", "queued", "running"].includes(w.status),
   );
+  const generalWorks = works.filter((work) => !work.purpose);
   useEffect(() => {
     let alive = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -208,9 +210,9 @@ export function ArtifactRequestsPanel({
       </details>
       {loadError && <p role="alert">{loadError}</p>}
       {error && <p role="alert">{error}</p>}
-      {works.length > 0 && (
+      {generalWorks.length > 0 && (
         <ul className="artifact-request-history">
-          {[...works].reverse().map((work) => (
+          {[...generalWorks].reverse().map((work) => (
             <li key={work.id}>
               <strong>{work.instruction}</strong>
               <span role="status">{labels[work.status] || work.status}</span>

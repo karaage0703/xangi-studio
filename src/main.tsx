@@ -6,6 +6,8 @@ import { workspacePath } from "./api";
 import { ArtifactLayout } from "./ArtifactLayout";
 import { StudioSettings } from "./StudioSettings";
 import { ArtifactRequestsPanel } from "./ArtifactRequestsPanel";
+import { ManuscriptNotes } from "./ManuscriptNotes";
+import { isManuscript } from "../shared/manuscript-notes.mjs";
 import { initializeHistory } from "./appHistory";
 
 initializeHistory();
@@ -95,7 +97,9 @@ const dateLabel = (value: string) =>
   }).format(new Date(value));
 const modeFromUrl = (): Mode => {
   const mode = new URLSearchParams(location.search).get("mode");
-  return mode === "preview" || mode === "edit" ? mode : "diff";
+  return mode === "preview" || mode === "edit" || mode === "notes"
+    ? mode
+    : "diff";
 };
 const idFromUrl = () =>
   new URLSearchParams(location.search).get("review") ??
@@ -172,25 +176,24 @@ function App() {
     fromForm: boolean;
   } | null>(null);
   const importing = importingTarget !== null;
-  const [launchingTarget, setReviewingTarget] = useState<string | null>(null);
-  const [launchingOverview, setOverviewingTarget] = useState<string | null>(
-    null,
-  );
-  const [reviewSessionId, setReviewSessionId] = useState<string | null>(null);
+  const [launchingReviews, setLaunchingReviews] = useState(new Set<string>());
   const [reviewJobs, setReviewJobs] = useState<ReviewJob[]>([]);
   const [jobError, setJobError] = useState("");
-  const reviewingTarget =
-    launchingTarget ??
-    reviewJobs.find(
-      (job) => job.status === "running" && job.purpose !== "overview",
-    )?.changeSet.url ??
-    null;
-  const overviewingTarget =
-    launchingOverview ??
-    reviewJobs.find(
-      (job) => job.status === "running" && job.purpose === "overview",
-    )?.changeSet.url ??
-    null;
+  function reviewInProgress(
+    url: string | undefined,
+    purpose: "review" | "overview" = "review",
+  ) {
+    return (
+      url !== undefined &&
+      (launchingReviews.has(JSON.stringify([purpose, url])) ||
+        reviewJobs.some(
+          (job) =>
+            job.status === "running" &&
+            (job.purpose ?? "review") === purpose &&
+            job.changeSet.url === url,
+        ))
+    );
+  }
   const currentJobs = Array.from(
     new Map(
       [...reviewJobs]
@@ -211,8 +214,6 @@ function App() {
         .map((job) => [reviewJobKey(job), job]),
     ).values(),
   );
-  const currentJob =
-    currentJobs.find((job) => job.status === "running") ?? currentJobs.at(-1);
   const collectedJobs = useRef(new Set<string>());
   useEffect(() => {
     if (!inExtension()) return;
@@ -351,7 +352,10 @@ function App() {
         if (number !== requestNumber.current) return;
         const resolvedMode =
           next.document ||
-          (next.changeSet?.kind === "github-repository" && nextMode !== "edit")
+          (nextMode === "notes" && !isManuscript(next.file)) ||
+          (next.changeSet?.kind === "github-repository" &&
+            nextMode !== "edit" &&
+            nextMode !== "notes")
             ? "preview"
             : next.readOnly && nextMode === "edit"
               ? "diff"
@@ -645,13 +649,12 @@ function App() {
   }
 
   async function checkPullRequest(url: string, clearInput = false) {
-    if (!url.trim() || importing || reviewingTarget) return;
+    if (!url.trim() || importing || reviewInProgress(url.trim())) return;
     const startedAtUrl = location.href;
     setImportingTarget({ url: url.trim(), fromForm: clearInput });
     if (clearInput) setModal(null);
     setError("");
     setNotice("");
-    setReviewSessionId(null);
     try {
       const result = await reviewApi.importGithub(url.trim());
       const list = await reviewApi.list();
@@ -726,10 +729,6 @@ function App() {
       setError("レビュー対象の版が見つかりません。更新を確認してください。");
       return;
     }
-    const setBusy =
-      purpose === "overview" ? setOverviewingTarget : setReviewingTarget;
-    setBusy(url);
-    setReviewSessionId(null);
     try {
       const settings = await reviewApi.preferences();
       const available = await xangiApi.projects();
@@ -804,7 +803,6 @@ function App() {
             ...previous.filter((item) => item.sessionId !== job.sessionId),
             job,
           ]);
-          setReviewSessionId(job.sessionId);
         },
         send: (sessionId: string, item: (typeof work)[number]) =>
           xangiApi.sendMessage(sessionId, item.prompt),
@@ -827,8 +825,6 @@ function App() {
       setError(
         `AI${purpose === "overview" ? "概要の作成" : "レビュー"}を開始できませんでした: ${(cause as Error).message}`,
       );
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -838,20 +834,15 @@ function App() {
     file?: string,
     purpose: "review" | "overview" = "review",
   ) {
-    if (
-      importing ||
-      (purpose === "overview" ? overviewingTarget : reviewingTarget)
-    )
-      return;
-    const setBusy =
-      purpose === "overview" ? setOverviewingTarget : setReviewingTarget;
+    if (importing || reviewInProgress(url, purpose)) return;
+    const launchKey = JSON.stringify([purpose, url]);
+    setLaunchingReviews((current) => new Set(current).add(launchKey));
     setError("");
     setNotice(
       purpose === "overview"
         ? "概要の作成を開始します。"
         : "AIレビューを開始します。",
     );
-    setBusy(url);
     try {
       const selected = items.find(
         (item) =>
@@ -876,8 +867,12 @@ function App() {
         );
       const list = await reviewApi.list();
       setItems(list);
-      if (review?.id === selected.id)
-        setReview(await reviewApi.read(selected.id));
+      if (review?.id === selected.id) {
+        const updated = await reviewApi.read(selected.id);
+        setReview((current) =>
+          current?.id === selected.id ? updated : current,
+        );
+      }
       await reviewImportedPullRequest(
         url,
         list.filter(
@@ -894,7 +889,11 @@ function App() {
       setError((cause as Error).message);
       setNotice("");
     } finally {
-      setBusy(null);
+      setLaunchingReviews((current) => {
+        const next = new Set(current);
+        next.delete(launchKey);
+        return next;
+      });
     }
   }
 
@@ -1279,7 +1278,10 @@ function App() {
                         className="change-set-review"
                         title={`${group.label}全体をレビュー`}
                         aria-label={`${group.label}全体をレビュー`}
-                        disabled={importing || Boolean(reviewingTarget)}
+                        disabled={
+                          importing ||
+                          reviewInProgress(group.items[0]?.changeSet?.url)
+                        }
                         onClick={() =>
                           openReviewStart({
                             url: group.items[0].changeSet!.url,
@@ -1299,7 +1301,10 @@ function App() {
                         className="change-set-refresh"
                         title={`${group.label}の更新を確認`}
                         aria-label={`${group.label}の更新を確認`}
-                        disabled={importing || Boolean(reviewingTarget)}
+                        disabled={
+                          importing ||
+                          reviewInProgress(group.items[0]?.changeSet?.url)
+                        }
                         onClick={() =>
                           void checkPullRequest(group.items[0].changeSet!.url)
                         }
@@ -1503,7 +1508,9 @@ function App() {
                   <button
                     type="button"
                     className="conversation-link review-action"
-                    disabled={importing || Boolean(reviewingTarget)}
+                    disabled={
+                      importing || reviewInProgress(review.changeSet?.url)
+                    }
                     onClick={() => {
                       openReviewStart({
                         url: review.changeSet!.url,
@@ -1515,12 +1522,12 @@ function App() {
                       });
                     }}
                   >
-                    {reviewingTarget === review.changeSet?.url ? (
+                    {reviewInProgress(review.changeSet?.url) ? (
                       <LoaderCircle size={13} className="spin" />
                     ) : (
                       <MessageCircle size={13} />
                     )}
-                    {reviewingTarget === review.changeSet?.url
+                    {reviewInProgress(review.changeSet?.url)
                       ? "AIレビュー中"
                       : review.document
                         ? "資料をレビュー"
@@ -1533,7 +1540,9 @@ function App() {
                   <button
                     type="button"
                     className="conversation-link"
-                    disabled={importing || Boolean(reviewingTarget)}
+                    disabled={
+                      importing || reviewInProgress(review.changeSet?.url)
+                    }
                     onClick={() => void checkPullRequest(review.changeSet!.url)}
                   >
                     <RefreshCw
@@ -1593,6 +1602,15 @@ function App() {
                             } as const,
                           ]
                         : []),
+                      ...(!review.document && isManuscript(review.file)
+                        ? [
+                            {
+                              value: "notes",
+                              label: "付箋",
+                              Icon: MessageCircle,
+                            } as const,
+                          ]
+                        : []),
                     ] as const
                   ).map(({ value, label, Icon }) => (
                     <button
@@ -1621,7 +1639,7 @@ function App() {
               </div>
             </>
           )}
-          {review && (
+          {review && mode !== "notes" && (
             <ArtifactRequestsPanel
               key={review.id}
               reviewId={review.id}
@@ -1677,16 +1695,6 @@ function App() {
             <div className="message error" role="alert">
               {jobError}
             </div>
-          )}
-          {!selectedPr && reviewSessionId && !currentJob && (
-            <a
-              className="message notice"
-              href={`/chat/${encodeURIComponent(reviewSessionId)}`}
-              target="_blank"
-              rel="noreferrer"
-            >
-              xangiのレビュー会話を開く <ExternalLink size={14} />
-            </a>
           )}
           {loading ? (
             <div className="loading-state">
@@ -1765,8 +1773,36 @@ function App() {
                     ))}
                   </section>
                 )}
-              {review.document ? (
+              {mode === "notes" &&
+              !review.document &&
+              isManuscript(review.file) ? (
+                <ManuscriptNotes
+                  key={`${review.id}-${review.version}`}
+                  review={review}
+                  locked={
+                    dirty || saving || (!review.readOnly && !autosave.ready)
+                  }
+                  managed={inExtension()}
+                  onNotesChange={(manuscriptNotes) =>
+                    setReview((current) =>
+                      current?.id === review.id &&
+                      current.version === review.version
+                        ? { ...current, manuscriptNotes }
+                        : current,
+                    )
+                  }
+                  onApply={(content) => {
+                    if (dirtyRef.current) return;
+                    autosave.update(content);
+                    setNotice(
+                      "修正案を下書きに反映しました。内容を確認して保存してください。",
+                    );
+                    switchMode("edit");
+                  }}
+                />
+              ) : review.document ? (
                 <DocumentPage
+                  key={review.id}
                   review={review}
                   pages={items.filter(
                     (item) => item.document?.id === review.document?.id,
@@ -1963,6 +1999,7 @@ function App() {
                     mode={
                       (review.readOnly && mode === "edit") ||
                       mode === "preview" ||
+                      mode === "notes" ||
                       (!review.readOnly && (saving || !autosave.ready))
                         ? "read"
                         : mode
@@ -2027,7 +2064,7 @@ function App() {
                   rows={5}
                   maxLength={12000}
                   value={reviewInstruction}
-                  disabled={Boolean(reviewingTarget)}
+                  disabled={reviewInProgress(reviewTarget.url)}
                   onChange={(e) => setReviewInstruction(e.target.value)}
                   placeholder="例：仕様との整合性と境界値を重点的に確認してください"
                 />
@@ -2074,11 +2111,9 @@ function App() {
             </fieldset>
             <button
               disabled={
-                Boolean(
-                  reviewTarget.purpose === "overview"
-                    ? overviewingTarget
-                    : reviewingTarget,
-                ) || selectedReviewerIds.length === 0
+                importing ||
+                reviewInProgress(reviewTarget.url, reviewTarget.purpose) ||
+                selectedReviewerIds.length === 0
               }
               onClick={() => {
                 setReReviewOpen(false);
@@ -2247,7 +2282,13 @@ function App() {
                 </button>
                 <p className="modal-footnote">
                   このリンクは
-                  {mode === "diff" ? "差分" : mode === "edit" ? "編集" : "表示"}
+                  {mode === "diff"
+                    ? "差分"
+                    : mode === "edit"
+                      ? "編集"
+                      : mode === "notes"
+                        ? "付箋"
+                        : "表示"}
                   画面から開きます。
                 </p>
               </>

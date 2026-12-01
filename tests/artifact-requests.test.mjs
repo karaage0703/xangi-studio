@@ -85,6 +85,53 @@ test("invalid instructions, stale versions and missing destinations never dispat
     await assert.rejects(requests.submit(review.id, { ...body, ...change }));
   assert.equal(calls.length, 0);
 });
+
+test("manuscript notes survive a store restart and revision rejects a moved ambiguous quote", async (t) => {
+  const { root, store, host, body } = await fixture(t);
+  const quote = "水の流れ";
+  const first = `はじめの観察。${quote}。丘の上から見た。`;
+  const second = `別の章の観察。${quote}。橋の上から見た。`;
+  const content = `${first}\r\n${second}`;
+  const review = await store.create({ file: "chapter.txt", content });
+  const from = content.lastIndexOf(quote) - 1;
+  const input = {
+    noteId: "a-note",
+    expectedVersion: review.version,
+    from,
+    to: from + quote.length,
+    comment: "見え方を詳しく",
+  };
+  const [a, b] = await Promise.all([
+    store.addNote(review.id, input),
+    store.addNote(review.id, input),
+  ]);
+  assert.deepEqual(a, b);
+  assert.equal(a.anchor.quote, quote);
+  assert.equal(
+    store.list().find(({ id }) => id === review.id).manuscriptNotes,
+    undefined,
+  );
+  const restored = await new ReviewStore(
+    join(root, "files"),
+    join(root, "state"),
+  ).init();
+  assert.deepEqual((await restored.get(review.id)).manuscriptNotes, [a]);
+  const updated = await restored.save(review.id, first);
+  await assert.rejects(
+    restored.addNote(review.id, { ...input, noteId: "new" }),
+    { status: 409 },
+  );
+  const requests = await new ArtifactRequests(restored, host).init();
+  await assert.rejects(
+    requests.submit(review.id, {
+      ...body,
+      expectedVersion: updated.version,
+      purpose: "manuscript-revision",
+      noteId: a.id,
+    }),
+    { status: 409 },
+  );
+});
 test("oversized saved content is rejected before dispatch", async (t) => {
   const { store, requests, calls, body } = await fixture(t);
   const large = await store.create({

@@ -3,6 +3,9 @@ import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 const repo = process.argv[2];
+const documentReviewDelayMs = Number(
+  process.env.DOCUMENT_REVIEW_DELAY_MS ?? 2500,
+);
 const { ReviewStore } = await import(`${repo}/server/store.mjs`);
 const { ReviewJobs } = await import(`${repo}/server/review-jobs.mjs`);
 const { sourcePath } = await import(`${repo}/shared/software-overview.mjs`);
@@ -249,6 +252,7 @@ const proxy = http.createServer(async (req, res) => {
                     `確認済みページ${r.document?.page ?? 1}。` +
                     "長い指摘も末尾まで読めます。".repeat(20),
                   severity: "warning",
+                  ...(r.document ? { position: { x: 0.65, y: 0.45 } } : {}),
                 },
               ],
             ]),
@@ -313,7 +317,7 @@ const proxy = http.createServer(async (req, res) => {
           ].join("\n"),
         );
         chatFinishes.push({ sessionId: appSessionId, at: Date.now() });
-      }, 2500);
+      }, documentReviewDelayMs);
       res.writeHead(200, { "Content-Type": "text/event-stream" });
       return res.end(
         'event: done\ndata: {"response":"collected by server"}\n\n',

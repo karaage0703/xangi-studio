@@ -118,6 +118,8 @@ Optional text is stored in `changeSet.reviewContext`. Import endpoints validate 
 
 ## Requests from the artifact screen
 
+Manuscript notes are stored as review metadata. Creating a note validates the saved version and selected range, then stores the quote and surrounding context. After edits, highlights reconnect only when the quote and context uniquely match. Manuscript findings and replacement proposals use existing Agent Runs and store parsed JSON in the run record. A proposal goes into the existing editor draft on explicit user action after checking its source version and quote.
+
 ArtifactRequests persists source ID/version, instructions, destination, run/session IDs and results in state/artifact-requests.json. GET /api/request-options lists destinations; GET/POST /api/reviews/:id/requests reads history or dispatches work. POST validates instructions (4,000 characters), receipt ID, source version and destination. Conflicting receipt contents and concurrent work on the same artifact return 409.
 
 Saved source and provenance accompany a normal host Agent Run. The host owns agent permissions and workspaces; browsers cannot choose a host URL. Responses do not automatically overwrite sources. Server collection resumes from saved run IDs after restart. State is written before dispatch; unknown outcomes are never automatically resubmitted. Poll failures preserve the work for subsequent collection.

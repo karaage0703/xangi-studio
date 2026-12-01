@@ -2,7 +2,13 @@ import {
   normalizeSoftwareOverview,
   sourcePath,
 } from "../shared/software-overview.mjs";
+import {
+  isManuscript,
+  makeAnchor,
+  manuscriptText,
+} from "../shared/manuscript-notes.mjs";
 import { createHash, randomUUID } from "node:crypto";
+import { pagePosition } from "../shared/page-position.mjs";
 import {
   mkdir,
   readFile,
@@ -77,7 +83,7 @@ const editableImport = (review) =>
     review.changeSet?.kind,
   );
 const reviewSeverities = new Set(["info", "warning", "danger"]);
-const normalizeExplanation = (item) => ({
+const normalizeExplanation = (item, document = false) => ({
   heading: String(item?.heading ?? "変更箇所").slice(0, 120),
   summary: String(item?.summary ?? "").slice(0, 500),
   impact: String(item?.impact ?? "").slice(0, 500),
@@ -85,6 +91,9 @@ const normalizeExplanation = (item) => ({
   severity: reviewSeverities.has(item?.severity) ? item.severity : "info",
   oldStart: Number(item?.oldStart) || 0,
   newStart: Number(item?.newStart) || 0,
+  ...(document === true && pagePosition(item?.position)
+    ? { position: pagePosition(item.position) }
+    : {}),
 });
 export class ApiError extends Error {
   constructor(status, message) {
@@ -285,7 +294,7 @@ export class ReviewStore {
   }
 
   summary(review) {
-    const { before, history, ...rest } = review;
+    const { before, history, manuscriptNotes, pageNotes, ...rest } = review;
     return { ...rest, history: history.map(({ content, ...item }) => item) };
   }
 
@@ -449,7 +458,9 @@ export class ReviewStore {
         if (!review || !entries.length) continue;
         updates.push({
           review,
-          explanations: entries.map(normalizeExplanation),
+          explanations: entries.map((entry) =>
+            normalizeExplanation(entry, Boolean(review.document)),
+          ),
         });
       }
       if (!updates.length)
@@ -570,8 +581,98 @@ export class ReviewStore {
     return {
       ...this.summary(review),
       before: review.before,
+      ...(review.manuscriptNotes
+        ? { manuscriptNotes: review.manuscriptNotes }
+        : {}),
+      ...(review.pageNotes ? { pageNotes: review.pageNotes } : {}),
       ...(await this.read(review.file)),
     };
+  }
+
+  addNote(id, { noteId, expectedVersion, from, to, position, comment }) {
+    return this.exclusive(async () => {
+      const record = this.find(id);
+      const document = Boolean(record.document);
+      const field = document ? "pageNotes" : "manuscriptNotes";
+      const previous = record[field] ?? [];
+      const point = document ? pagePosition(position) : null;
+      if (
+        (document
+          ? !point
+          : !isManuscript(record.file) || position !== undefined) ||
+        typeof noteId !== "string" ||
+        !/^[\w-]{1,100}$/.test(noteId) ||
+        typeof comment !== "string" ||
+        !comment.trim() ||
+        comment.length > 2000
+      )
+        throw new ApiError(
+          400,
+          "対象箇所とコメント（2,000文字以内）を指定してください。",
+        );
+      const existing = previous.find((note) => note.id === noteId);
+      if (existing) {
+        if (
+          existing.baseVersion !== expectedVersion ||
+          (document
+            ? existing.position.x !== point.x || existing.position.y !== point.y
+            : existing.anchor.from !== from ||
+              from + existing.anchor.quote.length !== to) ||
+          existing.comment !== comment.trim()
+        )
+          throw new ApiError(409, "付箋IDが別のコメントに使われています。");
+        return existing;
+      }
+      const current = await this.read(record.file);
+      if (current.version !== expectedVersion)
+        throw new ApiError(
+          409,
+          "本文が更新されました。開き直してから付箋を付けてください。",
+        );
+      const anchor = document
+        ? null
+        : makeAnchor(manuscriptText(current.content), from, to);
+      if (!document && !anchor)
+        throw new ApiError(
+          400,
+          "付箋の対象を1,200文字以内で選択してください。",
+        );
+      if (previous.length >= 200)
+        throw new ApiError(409, "この項目の付箋は200件まで保存できます。");
+      const note = {
+        id: noteId,
+        baseVersion: current.version,
+        ...(document ? { position: point } : { anchor }),
+        comment: comment.trim(),
+      };
+      record[field] = [...previous, note];
+      try {
+        await this.persist();
+      } catch (error) {
+        record[field] = previous;
+        throw error;
+      }
+      return note;
+    });
+  }
+
+  removeNote(id, noteId) {
+    return this.exclusive(async () => {
+      const record = this.find(id);
+      const field = record.document ? "pageNotes" : "manuscriptNotes";
+      const previous = record[field] ?? [];
+      const remaining = previous.filter((note) => note.id !== noteId);
+      if (previous.length !== remaining.length) {
+        record[field] = remaining;
+        try {
+          await this.persist();
+        } catch (error) {
+          record[field] = previous;
+          throw error;
+        }
+      }
+      return { ok: true };
+    });
   }
 
   async createDocumentPages(entries) {
@@ -588,7 +689,9 @@ export class ReviewStore {
           before: entry.content,
           createdAt: new Date().toISOString(),
           history: [],
-          explanations: entry.explanations.map(normalizeExplanation),
+          explanations: entry.explanations.map((explanation) =>
+            normalizeExplanation(explanation, true),
+          ),
         });
       }
       this.reviews.push(...records);

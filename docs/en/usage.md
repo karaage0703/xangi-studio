@@ -59,6 +59,12 @@ Open a draft from the artifact list, choose Edit, update the text, and press Sav
 
 Actual UI screenshot using a fictional note app's draft.
 
+### Annotate manuscripts
+
+Open the **付箋** (Notes) tab on a Markdown or plain-text manuscript. Select text and choose **選択範囲に付箋** to save a comment. Use **本文へ** on a note to jump to its highlighted passage.
+
+In a managed extension, **AIレビューを依頼** displays AI findings as notes. **AIに修正案を依頼** on a user note proposes a replacement for its quoted passage. **修正案を下書きに反映** puts the proposal into the editor draft for inspection. Save to write the manuscript. An annotation whose passage can no longer be located retains its comment and quote.
+
 ## Local development file comparison
 
 A standalone server supports local file comparison and editing:
@@ -102,6 +108,8 @@ Paste a normal Google Slides or Docs URL (`https://docs.google.com/presentation/
 Google imports only read/export the document; they never edit or comment on it. The source URL is retained. Google PDF exports have a separate upstream 10MB limit. Page numbers refer to the exported PDF, including pageless Google Docs. PPTX reviews refer to slides; Word reviews refer to rendered pages. Install matching fonts to minimize layout differences. OCR and GitHub binary import are not included.
 
 Use previous/next or the page selector to inspect each page and its findings; mobile places findings below the image. Choosing Review explicitly starts the configured reviewers. Reviewers need local image-reading tools; those unable to inspect an image must mark appearance as unverified. Prompts include up to 8,000 extracted characters per page. Missing page results fail that reviewer's job.
+
+Choose **付箋を付ける** on a PDF, PowerPoint, or Google Slides page, tap the relevant part of the image, and save a comment. Numbered pins and notes link to one another. AI findings also get a pin when the reviewer can locate the issue on the image. Notes are stored in Studio.
 
 After explicitly starting a review, keep the browser open until all reviewers have started. Results continue to be collected after closing it. Interrupted uploads expire after five minutes. Restarting during import requires importing again.
 
