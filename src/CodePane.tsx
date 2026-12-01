@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { basicSetup } from "codemirror";
-import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorState, StateEffect, StateField } from "@codemirror/state";
+import { Decoration, EditorView } from "@codemirror/view";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { markdown } from "@codemirror/lang-markdown";
 import { javascript } from "@codemirror/lang-javascript";
@@ -47,6 +47,29 @@ const theme = EditorView.theme({
   },
 });
 
+type Span = { id: string; from: number; to: number; active: boolean };
+const setNoteMarks = StateEffect.define<Span[]>();
+const noteMarks = StateField.define({
+  create: () => Decoration.none,
+  update(value, transaction) {
+    value = value.map(transaction.changes);
+    for (const effect of transaction.effects) {
+      if (effect.is(setNoteMarks))
+        value = Decoration.set(
+          effect.value.map(({ id, from, to, active }) =>
+            Decoration.mark({
+              attributes: { "data-note-id": id },
+              class: active ? "manuscript-mark selected" : "manuscript-mark",
+            }).range(from, to),
+          ),
+          true,
+        );
+    }
+    return value;
+  },
+  provide: (field) => EditorView.decorations.from(field),
+});
+
 type Props = {
   content: string;
   before?: string;
@@ -56,6 +79,9 @@ type Props = {
   mobile?: boolean;
   resetKey: string;
   onChange?: (text: string) => void;
+  marks?: Span[];
+  focusRange?: { from: number; to: number } | null;
+  onSelect?: (from: number, to: number) => void;
 };
 
 export function CodePane({
@@ -67,12 +93,17 @@ export function CodePane({
   mobile,
   resetKey,
   onChange,
+  marks,
+  focusRange,
+  onSelect,
 }: Props) {
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const syncing = useRef(false);
   const onChangeRef = useRef(onChange);
   const contentRef = useRef(content);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
   onChangeRef.current = onChange;
   contentRef.current = content;
 
@@ -89,10 +120,20 @@ export function CodePane({
       EditorView.contentAttributes.of({
         "aria-label": locked ? "ファイルの内容" : "ファイルを編集",
         spellcheck: "false",
+        ...(onSelectRef.current ? { tabindex: "0" } : {}),
       }),
+      ...(onSelectRef.current ? [noteMarks] : []),
       EditorView.updateListener.of((update) => {
         if (update.docChanged && !syncing.current)
           onChangeRef.current?.(update.state.doc.toString());
+        if (
+          onSelectRef.current &&
+          update.selectionSet &&
+          update.state.selection.ranges.length === 1
+        ) {
+          const { from, to } = update.state.selection.main;
+          onSelectRef.current?.(from, to);
+        }
       }),
     ];
     if (mode === "diff" && !mobile) {
@@ -145,6 +186,17 @@ export function CodePane({
       syncing.current = false;
     }
   }, [content]);
+
+  useEffect(() => {
+    if (marks) editor.current?.dispatch({ effects: setNoteMarks.of(marks) });
+  }, [marks, before, file, mode, readOnly, mobile, resetKey]);
+
+  useEffect(() => {
+    if (focusRange)
+      editor.current?.dispatch({
+        effects: EditorView.scrollIntoView(focusRange.from, { y: "center" }),
+      });
+  }, [focusRange]);
 
   return <div ref={parent} className={`code-pane ${mode}`} />;
 }

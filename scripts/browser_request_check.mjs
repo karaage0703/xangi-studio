@@ -28,6 +28,18 @@ const reference = await store.create({
   content: "# 閲覧専用の原本",
   readOnly: true,
 });
+const originals = new Map();
+for (const width of [1440, 390]) {
+  const content = "# 第一章\n\n水の流れを眺める。\n\n川沿いの道を歩いた。";
+  originals.set(
+    width,
+    await store.create({
+      file: `chapter-${width}.md`,
+      title: "書籍の原稿",
+      content,
+    }),
+  );
+}
 const calls = [],
   runs = new Map();
 const options = {
@@ -241,6 +253,117 @@ try {
     const pendingDraft = await drafts.read("review", item.id);
     if (pendingDraft)
       await drafts.remove("review", item.id, pendingDraft.version);
+  }
+  for (const [width, manuscript] of originals) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    currentPage = page;
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.goto(ui + `?review=${manuscript.id}&mode=preview`);
+    await page.getByRole("tab", { name: "付箋", exact: true }).click();
+    const aiReview = page.getByRole("button", { name: "AIレビューを依頼" });
+    await until(() => aiReview.isEnabled());
+    await aiReview.click();
+    await until(async () => calls.at(-1).task.includes('"findings"'));
+    runs.set(String(calls.length), {
+      status: "succeeded",
+      result: JSON.stringify({
+        findings: [
+          {
+            quote: "川沿いの道を歩いた。",
+            comment: "歩いた季節があると情景が浮かびます。",
+          },
+          { quote: "原稿にない文", comment: "曖昧な位置を表示しない。" },
+        ],
+      }),
+    });
+    await requests.collect();
+    const aiCard = page
+      .locator(".manuscript-note")
+      .filter({ hasText: "季節があると" });
+    await aiCard.getByRole("button", { name: "本文へ" }).click();
+    await page
+      .locator(".manuscript-mark.selected")
+      .filter({ hasText: "川沿いの道" })
+      .waitFor();
+    await page.getByText("位置を特定できません", { exact: true }).waitFor();
+    await page
+      .locator(".manuscript-source .cm-line")
+      .getByText("水の流れを眺める。", { exact: true })
+      .click();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+End");
+    await page.getByRole("button", { name: "選択範囲に付箋" }).click();
+    await page
+      .getByRole("textbox", { name: "コメント", exact: true })
+      .fill("音の描写を加えてください。");
+    await page.getByRole("button", { name: "付箋を保存" }).click();
+    const userCard = page
+      .locator(".manuscript-note")
+      .filter({ hasText: "音の描写を加えてください。" });
+    await userCard.waitFor();
+    await page.reload();
+    await userCard.getByRole("button", { name: "本文へ" }).click();
+    await page
+      .locator(".manuscript-mark.selected")
+      .filter({ hasText: "水の流れを眺める。" })
+      .waitFor();
+    await page
+      .locator(".manuscript-mark")
+      .filter({ hasText: "川沿いの道" })
+      .click();
+    await aiCard.and(page.locator('[data-selected="true"]')).waitFor();
+    const revise = userCard.getByRole("button", { name: "AIに修正案を依頼" });
+    await until(() => revise.isEnabled());
+    await revise.click();
+    await until(async () => calls.at(-1).task.includes('"replacement"'));
+    assert.match(calls.at(-1).task, /音の描写を加えてください。/);
+    runs.set(String(calls.length), {
+      status: "succeeded",
+      result: JSON.stringify({
+        replacement: "せせらぎに耳を澄ませながら水の流れを眺める。",
+      }),
+    });
+    await requests.collect();
+    const apply = userCard.getByRole("button", {
+      name: "修正案を下書きに反映",
+    });
+    await apply.waitFor();
+    assert.equal((await store.get(manuscript.id)).content, manuscript.content);
+    await page.screenshot({
+      path: join(output, `manuscript-${width}.png`),
+      fullPage: true,
+    });
+    assert.equal(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      true,
+    );
+    await apply.click();
+    await page
+      .getByRole("textbox", { name: "ファイルを編集", exact: true })
+      .waitFor();
+    assert.equal((await store.get(manuscript.id)).content, manuscript.content);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    const revised = manuscript.content.replace(
+      "水の流れを眺める。",
+      "せせらぎに耳を澄ませながら水の流れを眺める。",
+    );
+    await until(
+      async () => (await store.get(manuscript.id)).content === revised,
+    );
+    await page.getByRole("tab", { name: "付箋", exact: true }).click();
+    await userCard.getByText("位置を特定できません", { exact: true }).waitFor();
+    await userCard.getByRole("button", { name: "付箋を削除" }).click();
+    await until(
+      async () => (await store.get(manuscript.id)).manuscriptNotes.length === 0,
+    );
+    await page.close();
+    checks.push({
+      width,
+      manuscriptNotes: "passed",
+      revisionOnlySavedOnAction: true,
+    });
   }
   assert.equal((await store.get(item.id)).content, item.content);
   assert.deepEqual(errors, []);

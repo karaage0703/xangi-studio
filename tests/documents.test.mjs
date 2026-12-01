@@ -53,6 +53,31 @@ test("real PDF pages, images and complete review survive reopening without modif
   assert.match(prompt, /page-1.png/);
   assert.match(prompt, /page-2.png/);
   assert.match(prompt, /見た目は未確認/);
+  assert.match(prompt, /画像内の比率/);
+  const noteInput = {
+    noteId: "page-pin",
+    expectedVersion: first.version,
+    comment: "図と本文を揃えてください。",
+    position: { x: 0.123456, y: 0.35 },
+  };
+  await assert.rejects(
+    store.addNote(first.id, {
+      ...noteInput,
+      position: { x: 2, y: 0.35 },
+    }),
+    { status: 400 },
+  );
+  const note = await store.addNote(first.id, noteInput);
+  assert.deepEqual(note.position, { x: 0.1235, y: 0.35 });
+  assert.deepEqual(await store.addNote(first.id, noteInput), note);
+  await assert.rejects(
+    store.addNote(first.id, {
+      ...noteInput,
+      position: { x: 0.1, y: 0.5 },
+    }),
+    { status: 409 },
+  );
+  assert.equal((await store.get(result.imported[1].id)).pageNotes, undefined);
   await assert.rejects(store.save(first.id, "edited", first.version), {
     status: 403,
   });
@@ -74,6 +99,8 @@ test("real PDF pages, images and complete review survive reopening without modif
           heading: `${r.document.page}ページ`,
           review: "Layout checked",
           severity: "warning",
+          position:
+            r.document.page === 1 ? { x: 0.45, y: 0.6 } : { x: -4, y: 0.6 },
         },
       ],
     ]),
@@ -95,6 +122,24 @@ test("real PDF pages, images and complete review survive reopening without modif
   assert.equal(
     (await reopened.get(first.id)).explanations[0].review,
     "Layout checked",
+  );
+  const firstAfterReview = await reopened.get(first.id);
+  assert.deepEqual(firstAfterReview.pageNotes, [note]);
+  assert.deepEqual(firstAfterReview.explanations[0].position, {
+    x: 0.45,
+    y: 0.6,
+  });
+  assert.equal(
+    (await reopened.get(result.imported[1].id)).explanations[0].position,
+    undefined,
+  );
+  await reopened.removeNote(first.id, note.id);
+  assert.deepEqual((await reopened.get(first.id)).pageNotes, []);
+  assert.deepEqual(
+    await readFile(
+      join(reopened.stateDir, "documents", first.document.id, "original.pdf"),
+    ),
+    bytes,
   );
 });
 test("invalid format, corrupt PDF, page/byte limits leave no partial reviews", async (t) => {
@@ -239,15 +284,22 @@ test("page images work through a linked state root but reject escaped document/i
   assert.deepEqual(await viaLink.image(id), expected);
   const dir = join(store.stateDir, "documents", review.document.id);
   const png = join(dir, "page-1.png");
+  const prompt = (await viaLink.prompt(id)).prompt;
+  const imagePath = join(linked, "documents", review.document.id, "page-1.png");
+  assert.ok(prompt.includes(JSON.stringify(imagePath)));
+  assert.ok(!prompt.includes(JSON.stringify(png)));
+  assert.deepEqual(await readFile(imagePath), expected);
   const outside = join(root, "outside.png");
   await writeFile(outside, expected);
   await rm(png);
   await symlink(outside, png);
   await assert.rejects(viaLink.image(id), { status: 403 });
+  await assert.rejects(viaLink.prompt(id), { status: 403 });
   await rm(png);
   await writeFile(png, expected);
   const outsideDir = join(root, "outside-document");
   await rename(dir, outsideDir);
   await symlink(outsideDir, dir, "dir");
   await assert.rejects(viaLink.image(id), { status: 403 });
+  await assert.rejects(viaLink.prompt(id), { status: 403 });
 });
