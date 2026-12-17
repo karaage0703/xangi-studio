@@ -30,7 +30,16 @@ const reference = await store.create({
 });
 const originals = new Map();
 for (const width of [1440, 390]) {
-  const content = "# 第一章\n\n水の流れを眺める。\n\n川沿いの道を歩いた。";
+  const content = [
+    "# 第一章",
+    ...Array.from(
+      { length: 90 },
+      (_, index) => `段落 ${index + 1}\n夕暮れの川を眺めていた。`,
+    ),
+    "水の流れを眺める。",
+    "川沿いの道を歩いた。",
+    ...Array.from({ length: 12 }, (_, index) => `続きの段落 ${index + 1}`),
+  ].join("\n\n");
   originals.set(
     width,
     await store.create({
@@ -257,6 +266,7 @@ try {
   for (const [width, manuscript] of originals) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     currentPage = page;
+    page.setDefaultTimeout(10000);
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(ui + `?review=${manuscript.id}&mode=preview`);
     await page.getByRole("tab", { name: "付箋", exact: true }).click();
@@ -286,13 +296,45 @@ try {
       .filter({ hasText: "川沿いの道" })
       .waitFor();
     await page.getByText("位置を特定できません", { exact: true }).waitFor();
-    await page
+    const passage = page
       .locator(".manuscript-source .cm-line")
-      .getByText("水の流れを眺める。", { exact: true })
-      .click();
+      .getByText("水の流れを眺める。", { exact: true });
+    const assertBesidePassage = async (card) => {
+      let text, note;
+      try {
+        await until(async () => {
+          text = await passage.boundingBox();
+          note = await card.boundingBox();
+          return (
+            text &&
+            note &&
+            note.x >= text.x + text.width - 1 &&
+            note.y >= text.y - 1 &&
+            note.y < text.y + text.height
+          );
+        });
+      } catch {
+        assert.fail(
+          `At ${width}px, note should be beside passage: ${JSON.stringify({ text, note })}`,
+        );
+      }
+    };
+    await passage.click({ position: { x: 30, y: 10 } });
     await page.keyboard.press("Home");
-    await page.keyboard.press("Shift+End");
-    await page.getByRole("button", { name: "選択範囲に付箋" }).click();
+    for (const _ of "水の流れを眺める。")
+      await page.keyboard.press("Shift+ArrowRight");
+    const addNote = page.getByRole("button", { name: "選択範囲に付箋" });
+    await assertBesidePassage(addNote);
+    const form = page.locator("form.manuscript-note");
+    const openNote = async () => {
+      const top = await addNote.evaluate((button) => button.offsetTop);
+      await addNote.click();
+      // Check before polling or a tab change can repair a misplaced form.
+      assert.equal(await form.evaluate((element) => element.offsetTop), top);
+    };
+    await openNote();
+    await assertBesidePassage(page.locator("form.manuscript-note"));
+    await page.screenshot({ path: join(output, `compose-${width}.png`) });
     await page
       .getByRole("textbox", { name: "コメント", exact: true })
       .fill("音の描写を加えてください。");
@@ -301,6 +343,35 @@ try {
       .locator(".manuscript-note")
       .filter({ hasText: "音の描写を加えてください。" });
     await userCard.waitFor();
+    await assertBesidePassage(userCard);
+    const nextLine = page.locator(".manuscript-source .cm-line").filter({
+      hasText: /^続きの段落 1$/,
+    });
+    await nextLine.click({ position: { x: 20, y: 10 } });
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+End");
+    await until(async () => addNote.evaluate((button) => !!button.style.top));
+    await openNote();
+    await form.getByRole("button", { name: "取り消す" }).click();
+    await openNote();
+    await form.locator("textarea").fill("二枚目のコメント");
+    await form.getByRole("button", { name: "付箋を保存" }).click();
+    const secondCard = page.locator("article.manuscript-note").filter({
+      hasText: "二枚目のコメント",
+    });
+    await secondCard.waitFor();
+    await secondCard.getByRole("button", { name: "付箋を削除" }).click();
+    await secondCard.waitFor({ state: "detached" });
+    await userCard.getByRole("button", { name: "本文へ" }).click();
+    await assertBesidePassage(userCard);
+    const initialTop = (await userCard.boundingBox()).y;
+    await userCard.hover();
+    await page.mouse.wheel(0, 160);
+    await until(
+      async () =>
+        Math.abs((await userCard.boundingBox()).y - initialTop + 160) < 2,
+    );
+    await assertBesidePassage(userCard);
     await page.reload();
     await userCard.getByRole("button", { name: "本文へ" }).click();
     await page
@@ -331,7 +402,6 @@ try {
     assert.equal((await store.get(manuscript.id)).content, manuscript.content);
     await page.screenshot({
       path: join(output, `manuscript-${width}.png`),
-      fullPage: true,
     });
     assert.equal(
       await page.evaluate(
@@ -362,6 +432,7 @@ try {
     checks.push({
       width,
       manuscriptNotes: "passed",
+      anchoredNoteAndSharedScroll: true,
       revisionOnlySavedOnAction: true,
     });
   }

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { LocateFixed, MessageSquarePlus } from "lucide-react";
 import {
   locateAnchor,
@@ -32,6 +39,8 @@ type Card = {
   ai: boolean;
 };
 
+const draftId = "new-note";
+
 export function ManuscriptNotes({
   review,
   locked,
@@ -61,7 +70,17 @@ export function ManuscriptNotes({
   const [aiReady, setAiReady] = useState(false);
   const submitting = useRef(false);
   const mounted = useRef(false);
-  const source = useRef<HTMLDivElement>(null);
+  const rail = useRef<HTMLElement>(null);
+  const commentInput = useRef<HTMLTextAreaElement>(null);
+  const [offsets, setOffsets] = useState(() => new Map<string, number>());
+  const updateOffsets = useCallback((next: Map<string, number>) => {
+    setOffsets((previous) =>
+      previous.size === next.size &&
+      [...next].every(([id, top]) => previous.get(id) === top)
+        ? previous
+        : next,
+    );
+  }, []);
   const noteReceipt = useRef<{ body: string; id: string } | null>(null);
   const aiReceipt = useRef<{ body: string; id: string } | null>(null);
   const content = manuscriptText(review.content);
@@ -130,6 +149,55 @@ export function ManuscriptNotes({
         (a.from < 0 ? Infinity : a.from) - (b.from < 0 ? Infinity : b.from),
     );
   }, [notes, completed, content, review.explanations, review.version]);
+  const draft = composing ?? (!locked ? selection : null);
+  const anchors = useMemo(
+    () =>
+      [...cards, ...(draft ? [{ id: draftId, from: draft.from }] : [])].sort(
+        (a, b) =>
+          (a.from < 0 ? Infinity : a.from) - (b.from < 0 ? Infinity : b.from),
+      ),
+    [cards, draft],
+  );
+  const priority = draft ? draftId : selected;
+
+  useLayoutEffect(() => {
+    // The add button and form share an anchor but replace each other in the DOM.
+    const container = rail.current;
+    if (!container) return;
+    const entries = anchors.flatMap(({ id }) => {
+      const element = document.getElementById(`manuscript-card-${id}`);
+      const top = offsets.get(id);
+      return element && top !== undefined ? [{ element, id, top }] : [];
+    });
+    const placeCards = () => {
+      const gap = 8;
+      // Keep the note being written or inspected beside its passage.
+      const pinned = entries.find((entry) => entry.id === priority);
+      const reservedBottom = pinned
+        ? pinned.top + pinned.element.offsetHeight + gap
+        : 0;
+      let bottom = 0;
+      for (const { element, id, top } of entries) {
+        const height = element.offsetHeight;
+        let y = Math.max(top, bottom);
+        if (id === priority) y = top;
+        else if (pinned && y < reservedBottom && y + height + gap > pinned.top)
+          y = reservedBottom;
+        element.style.top = `${y}px`;
+        bottom = Math.max(bottom, y + height + gap);
+      }
+      container.style.minHeight = `${bottom}px`;
+    };
+    placeCards();
+    const observer = new ResizeObserver(placeCards);
+    for (const { element } of entries) observer.observe(element);
+    return () => observer.disconnect();
+  }, [anchors, offsets, priority, composing]);
+
+  useLayoutEffect(() => {
+    if (composing) commentInput.current?.focus({ preventScroll: true });
+  }, [composing]);
+
   const marks = useMemo(
     () =>
       cards.flatMap((card) =>
@@ -240,17 +308,6 @@ export function ManuscriptNotes({
   return (
     <section className="manuscript-notes" aria-label="原稿の付箋">
       <div className="manuscript-tools">
-        <button
-          type="button"
-          className="quiet-button"
-          disabled={!selection || locked || busy}
-          onClick={() => {
-            setComposing(selection);
-            setComment("");
-          }}
-        >
-          <MessageSquarePlus size={15} /> 選択範囲に付箋
-        </button>
         {managed && (
           <button
             type="button"
@@ -278,18 +335,19 @@ export function ManuscriptNotes({
       <div className="manuscript-layout">
         <div
           className="manuscript-source"
-          ref={source}
-          onClick={(event) => {
-            if (window.getSelection()?.toString()) return;
+          onPointerUp={(event) => {
+            if (event.button !== 0 || window.getSelection()?.toString()) return;
             const marker = (event.target as Element).closest<HTMLElement>(
               "[data-note-id]",
             );
             const id = marker?.dataset.noteId;
             if (id) {
               setSelected(id);
-              document
-                .getElementById(`manuscript-card-${id}`)
-                ?.scrollIntoView({ block: "nearest" });
+              requestAnimationFrame(() => {
+                document
+                  .getElementById(`manuscript-card-${id}`)
+                  ?.scrollIntoView({ block: "nearest" });
+              });
             }
           }}
         >
@@ -301,12 +359,30 @@ export function ManuscriptNotes({
             onSelect={(from, to) => setSelection(makeAnchor(content, from, to))}
             marks={marks}
             focusRange={focusRange}
+            anchors={anchors}
+            onAnchorOffsets={updateOffsets}
           />
         </div>
-        <aside className="manuscript-rail" aria-label="付箋一覧">
+        <aside className="manuscript-rail" aria-label="付箋一覧" ref={rail}>
+          {draft && !composing && (
+            <button
+              id={`manuscript-card-${draftId}`}
+              type="button"
+              className="quiet-button manuscript-add-note manuscript-positioned"
+              disabled={busy}
+              onClick={() => {
+                setComposing(draft);
+                setSelection(null);
+                setComment("");
+              }}
+            >
+              <MessageSquarePlus size={15} /> 選択範囲に付箋
+            </button>
+          )}
           {composing && (
             <form
-              className="manuscript-note"
+              id={`manuscript-card-${draftId}`}
+              className="manuscript-note manuscript-positioned"
               onSubmit={(event) => {
                 event.preventDefault();
                 void mutate(saveNote);
@@ -316,7 +392,7 @@ export function ManuscriptNotes({
               <label htmlFor="manuscript-comment">コメント</label>
               <textarea
                 id="manuscript-comment"
-                autoFocus
+                ref={commentInput}
                 required
                 maxLength={2000}
                 value={comment}
@@ -333,7 +409,10 @@ export function ManuscriptNotes({
                   type="button"
                   className="quiet-button"
                   disabled={busy}
-                  onClick={() => setComposing(null)}
+                  onClick={() => {
+                    setSelection(composing);
+                    setComposing(null);
+                  }}
                 >
                   取り消す
                 </button>
@@ -358,7 +437,7 @@ export function ManuscriptNotes({
                 key={card.id}
                 id={`manuscript-card-${card.id}`}
                 data-selected={selected === card.id}
-                className="manuscript-note"
+                className="manuscript-note manuscript-positioned"
               >
                 <div className="manuscript-note-label">
                   <strong>{card.ai ? "AIレビュー" : "コメント"}</strong>
@@ -372,7 +451,6 @@ export function ManuscriptNotes({
                           from: card.from,
                           to: card.from + card.quote.length,
                         });
-                        source.current?.scrollIntoView({ block: "nearest" });
                       }}
                     >
                       <LocateFixed size={14} /> 本文へ
@@ -458,7 +536,7 @@ export function ManuscriptNotes({
               </article>
             );
           })}
-          {!cards.length && !composing && (
+          {!cards.length && !draft && (
             <p className="manuscript-empty">付箋はまだありません。</p>
           )}
         </aside>

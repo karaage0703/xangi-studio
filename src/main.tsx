@@ -65,6 +65,7 @@ import {
   type ReviewJob,
   type ReviewPreferences,
   type ReviewSummary,
+  type Snapshot,
   type XangiProject,
   xangiApi,
 } from "./api";
@@ -94,6 +95,7 @@ const dateLabel = (value: string) =>
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    second: "2-digit",
   }).format(new Date(value));
 const modeFromUrl = (): Mode => {
   const mode = new URLSearchParams(location.search).get("mode");
@@ -106,6 +108,8 @@ const idFromUrl = () =>
   /^\/review\/([a-zA-Z0-9-]+)$/.exec(location.pathname)?.[1];
 const prFromUrl = () => new URLSearchParams(location.search).get("pr");
 const cleanText = (value: string) => value.replaceAll("\r\n", "\n");
+const snapshotLabel = (snapshot: Snapshot) =>
+  snapshot.label === "AI作業前" ? "比較元" : snapshot.label;
 const inExtension = () => location.pathname.startsWith("/api/extensions/");
 const reviewSourceLabel = (review: ReviewSummary) =>
   review.document
@@ -1914,7 +1918,9 @@ function App() {
                     {showFullDiff ? (
                       <>
                         <div className="compare-heading">
-                          <span>AI作業前</span>
+                          <span>
+                            比較元（{review.before ? "登録時" : "空"}）
+                          </span>
                           <ArrowRight size={14} />
                           <span>
                             {dirty ? "現在の下書き（未反映）" : "現在の内容"}
@@ -1983,7 +1989,7 @@ function App() {
                 <>
                   {mode === "diff" && (
                     <div className="compare-heading">
-                      <span>AI作業前</span>
+                      <span>比較元（{review.before ? "登録時" : "空"}）</span>
                       <ArrowRight size={14} />
                       <span>
                         {dirty ? "現在の下書き（未反映）" : "現在の内容"}
@@ -2134,7 +2140,7 @@ function App() {
       )}
       {modal && (
         <div
-          className="modal-backdrop"
+          className={`modal-backdrop${modal === "history" ? " history-backdrop" : ""}`}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) setModal(null);
           }}
@@ -2293,26 +2299,13 @@ function App() {
                 </p>
               </>
             )}
-            {modal === "history" && (
-              <>
-                <p className="modal-description">
-                  過去の内容を編集欄へ読み込めます。「保存」を押すまでは元ファイルを変更しません。
-                </p>
-                <div className="history-list">
-                  {[...(review?.history ?? [])].reverse().map((snapshot) => (
-                    <button
-                      key={snapshot.id}
-                      onClick={() => void useSnapshot(snapshot.id)}
-                    >
-                      <span>
-                        <strong>{snapshot.label}</strong>
-                        <small>{dateLabel(snapshot.at)}</small>
-                      </span>
-                      <ArrowRight size={18} />
-                    </button>
-                  ))}
-                </div>
-              </>
+            {modal === "history" && review && (
+              <ReviewHistory
+                key={review.id}
+                review={review}
+                mobile={mobile}
+                onRestore={(id) => void useSnapshot(id)}
+              />
             )}
             {modal === "settings" && (
               <form onSubmit={(event) => void saveReviewSettings(event)}>
@@ -2513,6 +2506,112 @@ function App() {
         </div>
       )}
     </ArtifactLayout>
+  );
+}
+
+function ReviewHistory({
+  review,
+  mobile,
+  onRestore,
+}: {
+  review: Review;
+  mobile: boolean;
+  onRestore: (id: string) => void;
+}) {
+  const [comparison, setComparison] = useState<{
+    snapshot: Snapshot & { content: string };
+    current: Review;
+  } | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const lastCompared = useRef<string | null>(null);
+
+  async function compare(id: string) {
+    setPending(true);
+    setError("");
+    try {
+      const [snapshot, current] = await Promise.all([
+        reviewApi.snapshot(review.id, id),
+        reviewApi.read(review.id),
+      ]);
+      lastCompared.current = id;
+      setComparison({ snapshot, current });
+    } catch (cause) {
+      setError((cause as Error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  if (comparison) {
+    const { snapshot, current } = comparison;
+    return (
+      <div className="history-comparison">
+        <button
+          className="quiet-button"
+          onClick={() => setComparison(null)}
+          autoFocus
+        >
+          <ArrowLeft size={16} />
+          履歴一覧に戻る
+        </button>
+        <div className="compare-heading">
+          <span>
+            {snapshotLabel(snapshot)}（{dateLabel(snapshot.at)}）
+          </span>
+          <ArrowRight size={14} aria-hidden="true" />
+          <span>現在の保存内容（{dateLabel(current.modifiedAt)}）</span>
+        </div>
+        <CodePane
+          content={cleanText(current.content)}
+          before={cleanText(snapshot.content)}
+          file={review.file}
+          mode="diff"
+          readOnly
+          mobile={mobile}
+          resetKey={snapshot.id}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {pending && <p role="status">比較内容を読み込み中…</p>}
+      {error && <p role="alert">{error}</p>}
+      {review.history.length === 0 && (
+        <p className="modal-description">保存履歴はありません。</p>
+      )}
+      <ul className="history-list">
+        {[...review.history].reverse().map((snapshot) => (
+          <li key={snapshot.id}>
+            <div>
+              <strong>{snapshotLabel(snapshot)}</strong>
+              <time dateTime={snapshot.at}>{dateLabel(snapshot.at)}</time>
+            </div>
+            <div className="history-actions">
+              <button
+                className="quiet-button"
+                disabled={pending}
+                autoFocus={lastCompared.current === snapshot.id}
+                onClick={() => void compare(snapshot.id)}
+              >
+                現在と比較
+              </button>
+              {!review.readOnly && (
+                <button
+                  className="quiet-button"
+                  disabled={pending}
+                  onClick={() => onRestore(snapshot.id)}
+                >
+                  編集欄に読み込む
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
   );
 }
 

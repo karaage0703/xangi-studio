@@ -70,6 +70,8 @@ const noteMarks = StateField.define({
   provide: (field) => EditorView.decorations.from(field),
 });
 
+type AnchorPosition = { id: string; from: number };
+
 type Props = {
   content: string;
   before?: string;
@@ -82,6 +84,8 @@ type Props = {
   marks?: Span[];
   focusRange?: { from: number; to: number } | null;
   onSelect?: (from: number, to: number) => void;
+  anchors?: AnchorPosition[];
+  onAnchorOffsets?: (offsets: Map<string, number>) => void;
 };
 
 export function CodePane({
@@ -96,6 +100,8 @@ export function CodePane({
   marks,
   focusRange,
   onSelect,
+  anchors,
+  onAnchorOffsets,
 }: Props) {
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -190,6 +196,53 @@ export function CodePane({
   useEffect(() => {
     if (marks) editor.current?.dispatch({ effects: setNoteMarks.of(marks) });
   }, [marks, before, file, mode, readOnly, mobile, resetKey]);
+
+  useEffect(() => {
+    const view = editor.current;
+    const container = parent.current;
+    if (!view || !container || !anchors || !onAnchorOffsets) return;
+    let active = true;
+    const measure = {
+      read() {
+        const top = container.getBoundingClientRect().top;
+        const docTop = view.documentTop;
+        return new Map(
+          anchors.map(({ id, from }) => {
+            if (from < 0) return [id, container.offsetHeight];
+            const lineTop = docTop + view.lineBlockAt(from).top;
+            const anchorTop = view.coordsAtPos(from, 1)?.top ?? lineTop;
+            return [id, Math.round(anchorTop - top)];
+          }),
+        );
+      },
+      write(offsets: Map<string, number>) {
+        if (active) onAnchorOffsets(offsets);
+      },
+    };
+    const schedule = () => view.requestMeasure(measure);
+    const observer = new ResizeObserver(schedule);
+    observer.observe(container);
+    // Wrapping coordinates become available when CodeMirror renders the passage.
+    window.addEventListener("scroll", schedule, {
+      capture: true,
+      passive: true,
+    });
+    schedule();
+    return () => {
+      active = false;
+      observer.disconnect();
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [
+    anchors,
+    onAnchorOffsets,
+    before,
+    file,
+    mode,
+    readOnly,
+    mobile,
+    resetKey,
+  ]);
 
   useEffect(() => {
     if (focusRange)

@@ -4,7 +4,7 @@
 
 ブラウザ検証にはChromiumが必要です。PlaywrightのChromiumを用意するか、対応スクリプトでは`BROWSER_EXECUTABLE`で既存の実行ファイルを指定します。
 
-## README用スクリーンショット
+## 使い方ガイドのスクリーンショット
 
 `npm ci`後に`node scripts/readme-screenshots.mjs`で、実UIのPR差分・レビュー、スライドレビュー、Markdown原稿の編集画面を1440×960pxで撮影し、`docs/images/pr-review.png`・`docs/images/slide-review.png`・`docs/images/draft-editor.png`を更新します。Chromiumの既定パスは`/snap/bin/chromium`で、`BROWSER_EXECUTABLE`で変更できます。
 

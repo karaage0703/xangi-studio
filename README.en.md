@@ -5,11 +5,8 @@
 A [xangi](https://github.com/karaage0703/xangi) extension for reviewing PRs and documents and editing drafts.
 
 <p>
-  <img src="docs/images/pr-review.png" width="720" alt="PR view showing a diff with change explanations and review comments">
-  <img src="docs/images/slide-review.png" width="720" alt="Slide review showing the slide, page comments and document overview">
+  <img src="docs/images/xangi-studio-cover.png" width="640" alt="xangi-studio cover with a document icon, a manuscript diff, and a sticky note">
 </p>
-
-Actual UI screenshots using a fictional note app's PR and slide deck. From top to bottom: PR diff and review; slide with page comments and document overview. Review comments are also dummy data, not actual AI output. See [Usage](docs/en/usage.md) for operation and the [testing guide](docs/en/testing.md#readme-screenshots) to reproduce the screenshots.
 
 ## Key features
 

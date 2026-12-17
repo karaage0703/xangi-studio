@@ -12,6 +12,10 @@ Open xangi-studio from Extensions in the xangi Web UI. After updating the checko
 
 ## Read a GitHub PR
 
+<img src="../images/pr-review.png" width="720" alt="PR view showing a diff with change explanations and review comments">
+
+This screenshot shows the actual UI with a fictional note app's PR and sample review comments. [Reproduce the screenshots](testing.md#usage-guide-screenshots)
+
 Open “Import PR or document” from the Artifacts page and enter a URL such as `https://github.com/owner/repo/pull/123`. Imported text is editable by default, including existing local and GitHub imports. Use Edit in the file detail view or edit the after side of the diff, then Save to update the xangi-studio copy. For explained diffs, open the full-file diff first. Saving does not write to the original repository, GitHub or Notion. Document views such as PDFs remain read-only. Saving clears earlier AI findings and overviews and rejects stale results. Reimporting the same upstream revision preserves edits. Opening a PR shows its changed-file list alongside one continuous diff for every file. Select a file in the list to jump to its changes, or use “Open file” for the existing detail view.
 
 The continuous diff includes three unchanged lines around each change, with a different background color. Explanations and review findings appear immediately above their matching line, where you can continue the AI conversation. On mobile, the file list opens first and a button opens the continuous diff. PRs can be archived and restored from review settings.
@@ -61,7 +65,7 @@ Actual UI screenshot using a fictional note app's draft.
 
 ### Annotate manuscripts
 
-Open the **付箋** (Notes) tab on a Markdown or plain-text manuscript. Select text and choose **選択範囲に付箋** to save a comment. Use **本文へ** on a note to jump to its highlighted passage.
+Open the **付箋** (Notes) tab on a Markdown or plain-text manuscript. Select text and choose **選択範囲に付箋** beside the selection to save a comment. Notes appear near their passages and scroll with the manuscript. Use **本文へ** on a note to jump to its highlighted passage.
 
 In a managed extension, **AIレビューを依頼** displays AI findings as notes. **AIに修正案を依頼** on a user note proposes a replacement for its quoted passage. **修正案を下書きに反映** puts the proposal into the editor draft for inspection. Save to write the manuscript. An annotation whose passage can no longer be located retains its comment and quote.
 
@@ -100,6 +104,10 @@ Before sending the review request, the UI registers its PR revision and xangi se
 The managed extension reads registered conversations from xangi’s `DATA_DIR/logs/sessions`, defaulting to `.xangi/logs/sessions` in the startup workspace. Custom transcript layouts and automatic collection in the standalone server are not supported. Jobs are persisted in the extension’s `state/review-jobs.json`. Stale PR results are rejected and retained as failed jobs.
 
 ## Document page reviews
+
+<img src="../images/slide-review.png" width="720" alt="Slide review showing the slide, page comments and document overview">
+
+This screenshot shows the actual UI with a fictional note app's slide deck and sample review comments.
 
 Import PDF, PPTX, DOCX or DOC directly (100MB input; converted PDF up to 100MB / 100 pages). Install Poppler and LibreOffice on the server. Office files are converted automatically, preserving both the original file and rendered PDF. Office conversion times out after 60 seconds; each page command after 20 seconds. Import commits only after all pages are converted.
 

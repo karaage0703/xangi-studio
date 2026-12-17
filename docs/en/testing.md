@@ -4,7 +4,7 @@ These checks validate xangi-studio changes during development. Their screenshots
 
 Browser checks require Chromium. Install Playwright Chromium or use `BROWSER_EXECUTABLE` in scripts that support it.
 
-## README screenshots
+## Usage guide screenshots
 
 After `npm ci`, run `node scripts/readme-screenshots.mjs` to capture the actual PR diff/review, slide review and Markdown editor at 1440×960px, updating `docs/images/pr-review.png`, `docs/images/slide-review.png` and `docs/images/draft-editor.png`. Chromium defaults to `/snap/bin/chromium`; override it with `BROWSER_EXECUTABLE`.
 
