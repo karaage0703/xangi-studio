@@ -36,8 +36,7 @@
 
 .manuscript-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(250px, 32%);
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 32%);
 }
 
 .manuscript-source {
@@ -45,8 +44,12 @@
   border-right: 1px solid var(--line);
 }
 
-.manuscript-source .code-pane {
-  height: clamp(260px, 56dvh, 760px);
+.manuscript-source .code-pane,
+.manuscript-source .code-pane .cm-editor,
+.manuscript-source .code-pane .cm-scroller {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
 }
 
 .manuscript-source .cm-scroller {
@@ -73,11 +76,29 @@
 }
 
 .manuscript-rail {
-  display: grid;
-  gap: 12px;
-  padding: 12px;
-  max-height: clamp(260px, 56dvh, 760px);
-  overflow: auto;
+  position: relative;
+  min-width: 0;
+}
+
+.manuscript-positioned {
+  position: absolute;
+  inset-inline: 8px;
+}
+
+.manuscript-add-note {
+  width: fit-content;
+  max-width: calc(100% - 16px);
+  background: var(--note-fill);
+  border: 1px solid var(--note-border);
+  color: var(--ink);
+}
+
+.manuscript-add-note svg {
+  flex: none;
+}
+
+.manuscript-empty {
+  margin: 12px 8px;
 }
 
 .manuscript-note {
@@ -143,25 +164,21 @@
 
 @media (max-width: 800px) {
   .manuscript-layout {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
   }
 
-  .manuscript-source {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
+  .manuscript-positioned {
+    inset-inline: 4px;
   }
 
-  .manuscript-layout .manuscript-source .code-pane {
-    height: 36dvh;
-    min-height: 180px;
+  .manuscript-note {
+    padding: 8px;
   }
 
-  .manuscript-rail {
-    max-height: none;
-    overflow: visible;
-  }
-
-  .manuscript-note button {
+  .manuscript-note button,
+  .manuscript-add-note {
     min-height: 42px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

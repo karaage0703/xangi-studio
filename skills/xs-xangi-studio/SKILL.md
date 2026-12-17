@@ -29,7 +29,7 @@ PR・原稿・資料の会話で「studioに送って」「あとstudioにも」
 
 [API手順](references/api.md) の必要な経路だけ読む。
 
-- 原稿・草案：Review APIで保存。保存済み成果物への作業指示はrequests API。
+- 原稿・草案：Review APIで保存。改稿の差分には、依頼された比較元と改稿後の本文を使う。保存済み成果物への作業指示はrequests API。
 - PR・GitHubリポジトリ、PDF・Office・Google資料：取り込み。取り込むだけではAIレビューを開始しない。
 
 原稿本文やJSONはファイルに保存し、シェルのコードへ展開して実行せず、引数またはデータとして渡す。内部ポートやアクセストークンの直接取得は不要。拡張のstateファイルを書き換えず、`extension_request` を使う。

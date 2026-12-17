@@ -2,6 +2,7 @@
   "schemaVersion": 2,
   "id": "xangi-studio",
   "displayName": "xangi-studio",
+  "icon": "assets/icon.svg",
   "description": "PR・資料・原稿を開き、レビューとxangiへの依頼を行う画面。",
   "permissions": [
     "指定したPR・リポジトリ・資料の読み取りと保存",
@@ -10,7 +11,7 @@
     "ローカル原稿の手編集と保存",
     "利用者の明示操作によるNotionへの保存"
   ],
-  "version": "0.1.3",
+  "version": "0.1.4",
   "entrypoint": "scripts/xangi-extension",
   "runtime": {
     "kind": "managed-http"

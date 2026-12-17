@@ -5,11 +5,8 @@
 [xangi](https://github.com/karaage0703/xangi)でPRや資料をレビューし、原稿を編集できる拡張機能です。
 
 <p>
-  <img src="docs/images/pr-review.png" width="720" alt="PRの差分と変更の説明・レビューを確認する画面">
-  <img src="docs/images/slide-review.png" width="720" alt="スライド資料とページ別レビュー・資料全体の概要を確認する画面">
+  <img src="docs/images/xangi-studio-cover.png" width="640" alt="xangi-studioのカバー画像。文書アイコンと、原稿の差分と付箋のイラスト">
 </p>
-
-架空のノートアプリのPR・スライド資料を使った実画面です。上はPRの差分とレビュー、下はスライドとページ別レビュー・資料全体の概要です。レビュー文もダミーデータで、実際のAI出力ではありません。操作は[使い方ガイド](docs/usage.md)、再撮影は[検証ガイド](docs/testing.md#readme用スクリーンショット)をご覧ください。
 
 ## 主な機能
 

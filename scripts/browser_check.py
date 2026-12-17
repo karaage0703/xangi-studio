@@ -100,7 +100,8 @@ with sync_playwright() as playwright:
         results.append("conflict preserves both disk and draft; explicit review before save")
 
         page.get_by_role("button", name="保存履歴", exact=True).click()
-        page.get_by_role("button", name="AI作業前", exact=False).click()
+        baseline = page.get_by_role("listitem").filter(has_text="比較元")
+        baseline.get_by_role("button", name="編集欄に読み込む", exact=True).click()
         expect(editor).to_be_visible()
         expect(page.locator(".save-status")).to_contain_text("未保存")
         assert api("/api/reviews/demo-code")["content"] == local_draft
