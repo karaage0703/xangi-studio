@@ -171,6 +171,7 @@ function App() {
     matchMedia("(max-width: 800px)").matches,
   );
   const [showExplanations, setShowExplanations] = useState(true);
+  const [showDocumentPins, setShowDocumentPins] = useState(true);
   const [showFiles, setShowFiles] = useState(!idFromUrl() && !prFromUrl());
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -1808,6 +1809,8 @@ function App() {
                 <DocumentPage
                   key={review.id}
                   review={review}
+                  showPins={showDocumentPins}
+                  onShowPinsChange={setShowDocumentPins}
                   pages={items.filter(
                     (item) => item.document?.id === review.document?.id,
                   )}

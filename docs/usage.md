@@ -111,24 +111,31 @@ Managed Extensionはxangiの`DATA_DIR/logs/sessions`（未指定時は起動work
 
 「資料ファイルを取り込む」でPDF・PPTX・DOCX・DOCを選択します。入力は100MB、変換後もPDF100MB・100ページまでです。サーバーにはPoppler（`pdfinfo`・`pdftoppm`・`pdftotext`）と、Office形式用のLibreOfficeが必要です。Office文書を利用者が事前にPDFへ変換する必要はありません。Office変換は60秒、各ページの画像・テキスト変換は各20秒でタイムアウトします。元のOfficeファイルと変換PDFを両方保持し、全ページの変換が済んでから登録します。
 
-Googleスライド／GoogleドキュメントはURL欄へ通常の編集・共有URL（`https://docs.google.com/presentation/d/…` または `/document/d/…`）を入力します。次のサーバー設定が必要です。
+Googleスライド／GoogleドキュメントはURL欄へ通常の編集・共有URL（`https://docs.google.com/presentation/d/…` または `/document/d/…`）を入力します。サーバーで使用する接続に合わせて設定してください。
 
-- `XANGI_REVIEW_GOOGLE_ACCOUNT`: gogで認証済みのGoogleアカウント
+- `XANGI_REVIEW_GWS`: インスタンス専用のgwscliランチャーのパス。指定時はgogより優先し、他の接続へ切り替えません。
+- `XANGI_REVIEW_GOOGLE_ACCOUNT`: Drive認証済みのGoogleアカウント（gwsでは必須）
 - `XANGI_REVIEW_GOG`: gogの実行ファイル（省略時はPATH上の`gog`）
 - `GOG_KEYRING_PASSWORD`: gogのkeyringに必要な場合に設定
 - `XANGI_REVIEW_SOFFICE`: LibreOfficeの実行ファイル（省略時は`libreoffice`）
 
-gogのDrive読み取り認証と、対象ファイルの閲覧・ダウンロード権限が必要です。Google資料は読み取りだけでPDFを取得し、元資料へコメントや編集を行いません。Google側のPDFエクスポートには別途10MBの制限があります。ページ番号は取り込んだPDFのページ番号で、Googleドキュメントのページ分けなし表示でもPDF出力時の区切りを使います。元のURLへのリンクを保持します。
+Drive読み取り認証と、対象ファイルの閲覧・ダウンロード権限が必要です。Google資料は読み取りだけでPDFを取得し、元資料へコメントや編集を行いません。Google側のPDFエクスポートには別途10MBの制限があります。ページ番号は取り込んだPDFのページ番号で、Googleドキュメントのページ分けなし表示でもPDF出力時の区切りを使います。元のURLへのリンクを保持します。
 
 「前のページ」「次のページ」とページ選択から移動し、画像とページに紐づく指摘を確認できます。スマホは画像の下にレビューを表示します。PPTXはスライド、Word文書は変換後のページ単位です。フォント不足等で元アプリとレイアウトが変わる場合があるため、サーバーのフォントも揃えてください。OCR・GitHub上のバイナリ取得は非対応です。
 
 PDF・PowerPoint・Googleスライドのページで「付箋を付ける」を押し、画像上の指摘したい箇所をタップしてコメントを保存できます。画像上の番号と付箋を行き来できます。AIが画像上の位置を特定できた指摘にも番号が表示されます。付箋はStudioに保存されます。
 
+ページごとに自分で付けた付箋は「1、2…」、位置のあるAI指摘は「AI1、AI2…」と表示します。同じ場所に複数の指摘があると「2件」のようにまとまります。「ピンを隠す」でページ画像を見やすくでき、コメントから位置へ移動するとピンが再表示されます。
+
 資料の取り込みだけではAIを実行しません。「レビューを開始」を選ぶと設定済みのレビュワー全員で確認します。画像を読めるツールと権限が必要で、画像を確認できないレビュワーには「見た目は未確認」と明記させます。抽出テキストはページごと最大8,000文字をプロンプトへ含めます。一部ページが欠けた結果はそのレビュワーの失敗として表示します。
 
 明示的にレビューを開始した後、全レビュワーが開始するまでは画面を開いてください。開始後は画面を閉じても結果を回収します。アップロード中断は最大5分で期限切れ、取込中の拡張再起動は再取込が必要です。
 
-Google連携はxangiのワークスペースにある `skills/xs-google-workspace/scripts/gog_exec.py` を自動利用し、既存の認証・keyring設定を再利用します。`XANGI_REVIEW_GOOGLE_ACCOUNT` は任意の固定アカウント指定です。未指定時は `GOG_ACCOUNT` を優先し、それもなければDrive認証済みアカウントを順に試します（権限不足・認証失効時のみ次へ進みます）。独立起動では既存gog設定と環境変数を使用します。
+managed起動ではStudioのインスタンス別保存先直下の `google.json` に `{"gws":"/opt/bin/gws-team","account":"user@example.com"}` の形式でも指定できます。実行ユーザーだけが読み書きできるようにしてください。取り込みごとに読み込み、設定不備の場合は取り込みを停止します。環境変数で `XANGI_REVIEW_GWS` または `XANGI_REVIEW_GOG` を指定した場合はファイルを無視します。
+
+gwsを環境変数で指定する場合は、インスタンスごとにランチャーとアカウントを設定します。ランチャーは `--account <email> -- drive get_file_metadata` と `--account <email> -- drive download_file_content`（`--destinationPath` による保存と `--exportMimeType=application/pdf` によるPDF出力）に対応している必要があります。
+
+gwsを使用しない場合はxangiのワークスペースにある `skills/xs-google-workspace/scripts/gog_exec.py` を自動利用し、既存の認証・keyring設定を再利用します。`XANGI_REVIEW_GOOGLE_ACCOUNT` は任意の固定アカウント指定です。未指定時は `GOG_ACCOUNT` を優先し、それもなければDrive認証済みアカウントを順に試します（権限不足・認証失効時のみ次へ進みます）。独立起動では既存gog設定と環境変数を使用します。
 
 Googleの編集URLがPPTX・DOCX・DOCを指す場合も取り込めます。Driveから元のOfficeファイルを読み取り、サーバー上でPDFへ変換します。Google上の原本は変更せず、ローカルに原本を保持します。この経路はGoogle標準形式のPDFエクスポートを使いません。
 
@@ -185,7 +192,7 @@ PCでは左の検索・成果物一覧から選び、右でPR・資料・原稿�
 
 ## アクセスの詳細
 
-PR・資料の取得にはGitHub CLI・gog、文書変換にはPoppler・LibreOfficeを使います。依頼はホストの通常のAgent Runへ渡し、担当の設定・作業場所・権限に従います。レビュー会話ログと依頼の実行結果は拡張が回収します。Notion保存は明示操作で行います。
+PR・資料の取得にはGitHub CLI・gwsまたはgog、文書変換にはPoppler・LibreOfficeを使います。依頼はホストの通常のAgent Runへ渡し、担当の設定・作業場所・権限に従います。レビュー会話ログと依頼の実行結果は拡張が回収します。Notion保存は明示操作で行います。
 
 ## ファイルの表示と編集
 

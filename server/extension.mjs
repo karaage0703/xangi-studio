@@ -1,3 +1,8 @@
+import { Documents } from "./documents.mjs";
+import {
+  exportGoogleDocument,
+  managedGoogleOptions,
+} from "./document-sources.mjs";
 import { ArtifactRequests } from "./artifact-requests.mjs";
 import { XangiHost } from "./xangi-host.mjs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -38,6 +43,10 @@ const artifactRequests = await new ArtifactRequests(
 ).init();
 artifactRequests.start();
 const server = createServer({
+  documents: new Documents(store, {
+    googleExporter: async (url, dir) =>
+      exportGoogleDocument(url, dir, await managedGoogleOptions(dataDir)),
+  }),
   artifactRequests,
   reviewJobs,
   store,

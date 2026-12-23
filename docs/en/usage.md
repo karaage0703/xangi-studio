@@ -111,7 +111,11 @@ This screenshot shows the actual UI with a fictional note app's slide deck and s
 
 Import PDF, PPTX, DOCX or DOC directly (100MB input; converted PDF up to 100MB / 100 pages). Install Poppler and LibreOffice on the server. Office files are converted automatically, preserving both the original file and rendered PDF. Office conversion times out after 60 seconds; each page command after 20 seconds. Import commits only after all pages are converted.
 
-Paste a normal Google Slides or Docs URL (`https://docs.google.com/presentation/d/…` or `/document/d/…`) into the Google input. Optionally set `XANGI_REVIEW_GOOGLE_ACCOUNT` to a gog-authenticated account with Drive read access, `XANGI_REVIEW_GOG` if gog is not on PATH, and `GOG_KEYRING_PASSWORD` when required by the keyring. The account needs read/download permission on that document. Set `XANGI_REVIEW_SOFFICE` to override the default `libreoffice` executable.
+Paste a normal Google Slides or Docs URL (`https://docs.google.com/presentation/d/…` or `/document/d/…`) into the Google input. For gws, set both `XANGI_REVIEW_GWS` to the instance-specific gwscli launcher path and `XANGI_REVIEW_GOOGLE_ACCOUNT` to its Drive account in the Studio process environment. The launcher must accept `--account <email> -- drive get_file_metadata` and `--account <email> -- drive download_file_content` with `--destinationPath` and PDF export via `--exportMimeType=application/pdf`. This takes precedence over gog and never retries under other credentials.
+
+Managed instances can instead use `google.json` in the instance data directory with `{"gws":"/opt/bin/gws-team","account":"user@example.com"}`. Restrict read and write access to the service user. Studio reads it on each import and rejects incomplete settings. Setting either `XANGI_REVIEW_GWS` or `XANGI_REVIEW_GOG` overrides this file.
+
+For gog, optionally set `XANGI_REVIEW_GOOGLE_ACCOUNT` to a gog-authenticated account with Drive read access, `XANGI_REVIEW_GOG` if gog is not on PATH, and `GOG_KEYRING_PASSWORD` when required by the keyring. The account needs read/download permission on that document. Set `XANGI_REVIEW_SOFFICE` to override the default `libreoffice` executable.
 
 Google imports only read/export the document; they never edit or comment on it. The source URL is retained. Google PDF exports have a separate upstream 10MB limit. Page numbers refer to the exported PDF, including pageless Google Docs. PPTX reviews refer to slides; Word reviews refer to rendered pages. Install matching fonts to minimize layout differences. OCR and GitHub binary import are not included.
 
@@ -119,9 +123,11 @@ Use previous/next or the page selector to inspect each page and its findings; mo
 
 Choose **付箋を付ける** on a PDF, PowerPoint, or Google Slides page, tap the relevant part of the image, and save a comment. Numbered pins and notes link to one another. AI findings also get a pin when the reviewer can locate the issue on the image. Notes are stored in Studio.
 
+User notes are numbered 1, 2, and so on per page. AI findings with a position are labeled AI1, AI2, and so on. Comments at the same position share a pin labeled with their count. Choose **ピンを隠す** to hide the pins. Jumping to a position from a comment shows the pins again.
+
 After explicitly starting a review, keep the browser open until all reviewers have started. Results continue to be collected after closing it. Interrupted uploads expire after five minutes. Restarting during import requires importing again.
 
-Google imports reuse the host workspace `skills/xs-google-workspace/scripts/gog_exec.py` credential wrapper. The optional account override takes precedence over `GOG_ACCOUNT`; otherwise registered Drive accounts are tried in order, continuing only on permission or expired-auth errors. Standalone mode uses existing gog settings and environment variables.
+When using gog, Google imports reuse the host workspace `skills/xs-google-workspace/scripts/gog_exec.py` credential wrapper. The optional account override takes precedence over `GOG_ACCOUNT`; otherwise registered Drive accounts are tried in order, continuing only on permission or expired-auth errors. Standalone mode uses existing gog settings and environment variables.
 
 Google editor URLs pointing to PPTX, DOCX or DOC are also supported. The original Office file is downloaded, preserved locally and converted to PDF on the server without modifying the Drive file. This path does not use native Google PDF export.
 
@@ -171,7 +177,7 @@ On desktop, search and select artifacts on the left and view PRs, documents and 
 
 ## Declared access
 
-Imports use GitHub CLI/gog and Poppler/LibreOffice. Requests use normal host Agent Runs and the selected agent settings, workspace and permissions. The extension collects review transcripts and request results. Notion export remains an explicit operation.
+Imports use GitHub CLI and gws or gog and Poppler/LibreOffice. Requests use normal host Agent Runs and the selected agent settings, workspace and permissions. The extension collects review transcripts and request results. Notion export remains an explicit operation.
 
 ## Viewing and editing files
 

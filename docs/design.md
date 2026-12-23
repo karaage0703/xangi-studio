@@ -102,7 +102,7 @@ API仕様: <https://developers.notion.com/reference/post-page>、<https://develo
 
 ## 資料変換と独立レビュー
 
-`document-sources.mjs`はOffice文書を独立したLibreOfficeプロファイル（マクロ無効）でPDFへ変換します。入力に対応する形式の署名を検証し、原本を保持します。Googleはdocs.google.comのdocument/presentation URLからIDだけを抽出し、明示アカウントのgogでメタデータ取得・PDF出力を行います。任意URLのfetchは行いません。取得・変換も202ジョブで追跡します。
+`document-sources.mjs`はOffice文書を独立したLibreOfficeプロファイル（マクロ無効）でPDFへ変換します。入力に対応する形式の署名を検証し、原本を保持します。Googleはdocs.google.comのdocument/presentation URLからIDだけを抽出し、明示アカウントのgwsランチャーまたはgogでメタデータ取得・PDF出力を行います。任意URLのfetchは行いません。取得・変換も202ジョブで追跡します。
 
 ジョブの重複抑止単位は対象版＋レビュワーID。会話と結果を独立させ、storeの排他書込でレビュワー別の結果を保持します。表示用指摘にはレビュワー名を付けて合成し、完了順に依存した上書きを防ぎます。画面は各レビュワーの最新ジョブを表示し、各成功時に結果を再取得します。レビューは明示的な実行操作で開始します。
 
