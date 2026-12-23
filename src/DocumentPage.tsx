@@ -1,5 +1,5 @@
 import { documentOverviews } from "../shared/document-overview.mjs";
-import { LocateFixed, MessageSquarePlus } from "lucide-react";
+import { Eye, EyeOff, LocateFixed, MessageSquarePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   request,
@@ -17,15 +17,24 @@ const pointStyle = ({ x, y }: PagePosition) => ({
   left: `clamp(23px, ${x * 100}%, calc(100% - 23px))`,
   top: `clamp(23px, ${y * 100}%, calc(100% - 23px))`,
 });
+function focusDocumentItem(id: string) {
+  const element = document.getElementById(id);
+  element?.scrollIntoView({ block: "nearest" });
+  element?.focus({ preventScroll: true });
+}
 
 export function DocumentPage({
   review,
   pages,
   onSelect,
+  showPins,
+  onShowPinsChange,
 }: {
   review: Review;
   pages: ReviewSummary[];
   onSelect: (id: string) => void;
+  showPins: boolean;
+  onShowPinsChange: (visible: boolean) => void;
 }) {
   const [image, setImage] = useState("");
   const [error, setError] = useState("");
@@ -41,6 +50,7 @@ export function DocumentPage({
   const receipt = useRef<{ body: string; id: string } | null>(null);
   const target = useRef<HTMLButtonElement>(null);
   const groupMenu = useRef<HTMLDivElement>(null);
+  const pinToFocus = useRef("");
   const pending = useRef(false);
   const path = `/api/reviews/${encodeURIComponent(review.id)}/notes`;
   useEffect(() => {
@@ -68,11 +78,21 @@ export function DocumentPage({
       groupMenu.current?.focus({ preventScroll: true });
     }
   }, [openGroup]);
+  useEffect(() => {
+    if (showPins && pinToFocus.current) {
+      focusDocumentItem(pinToFocus.current);
+      pinToFocus.current = "";
+    }
+  }, [showPins]);
   const sorted = [...pages].sort((a, b) => a.document!.page - b.document!.page);
   const index = sorted.findIndex((p) => p.id === review.id);
   const findings = (review.explanations ?? []).filter(
     (entry) => !entry.heading.endsWith("資料全体の概要"),
   );
+  const aiLabels = new Map<number, string>();
+  for (const [index, finding] of findings.entries()) {
+    if (finding.position) aiLabels.set(index, `AI${aiLabels.size + 1}`);
+  }
   const pins = [
     ...notes.map((note, index) => ({
       id: `user-${note.id}`,
@@ -86,7 +106,7 @@ export function DocumentPage({
             {
               id: `ai-${index}`,
               position: finding.position,
-              label: `AI${index + 1}`,
+              label: aiLabels.get(index)!,
               ai: true,
             },
           ]
@@ -111,11 +131,13 @@ export function DocumentPage({
             entries.some((entry) => entry.id === id),
           )
         : null;
-    const element = document.getElementById(
-      `document-${part}-${group?.[0] ?? id}`,
-    );
-    element?.scrollIntoView({ block: "nearest" });
-    element?.focus({ preventScroll: true });
+    const targetId = `document-${part}-${group?.[0] ?? id}`;
+    if (part === "pin" && !showPins) {
+      pinToFocus.current = targetId;
+      onShowPinsChange(true);
+    } else {
+      focusDocumentItem(targetId);
+    }
   }
 
   async function mutate(action: () => Promise<void>) {
@@ -203,6 +225,17 @@ export function DocumentPage({
               <MessageSquarePlus size={16} />{" "}
               {placing ? "位置指定を取り消す" : "付箋を付ける"}
             </button>
+            <button
+              type="button"
+              className="quiet-button"
+              onClick={() => {
+                setOpenGroup("");
+                onShowPinsChange(!showPins);
+              }}
+            >
+              {showPins ? <EyeOff size={16} /> : <Eye size={16} />}
+              {showPins ? "ピンを隠す" : "ピンを表示"}
+            </button>
             {placing && (
               <span role="status">
                 ページ上の指摘箇所をタップしてください。
@@ -283,35 +316,36 @@ export function DocumentPage({
                   src={image}
                   alt={`${review.document!.name} ${review.document!.page}ページ`}
                 />
-                {[...groups].map(([key, entries]) => {
-                  const [pin] = entries;
-                  const multiple = entries.length > 1;
-                  return (
-                    <button
-                      type="button"
-                      key={key}
-                      id={`document-pin-${key}`}
-                      className={`document-note-pin${pin.ai ? " ai" : ""}`}
-                      aria-label={
-                        multiple
-                          ? `同じ位置のコメント${entries.length}件を開く`
-                          : `${pin.ai ? "AI指摘" : "付箋"} ${pin.label}のコメントを開く`
-                      }
-                      aria-pressed={entries.some(
-                        (entry) => entry.id === selected,
-                      )}
-                      aria-expanded={multiple ? openGroup === key : undefined}
-                      style={pointStyle(pin.position)}
-                      onClick={() =>
-                        multiple
-                          ? setOpenGroup(openGroup === key ? "" : key)
-                          : focusItem(pin.id, "card")
-                      }
-                    >
-                      {multiple ? `${entries.length}件` : pin.label}
-                    </button>
-                  );
-                })}
+                {showPins &&
+                  [...groups].map(([key, entries]) => {
+                    const [pin] = entries;
+                    const multiple = entries.length > 1;
+                    return (
+                      <button
+                        type="button"
+                        key={key}
+                        id={`document-pin-${key}`}
+                        className={`document-note-pin${pin.ai ? " ai" : ""}`}
+                        aria-label={
+                          multiple
+                            ? `同じ位置のコメント${entries.length}件を開く`
+                            : `${pin.ai ? "AI指摘" : "付箋"} ${pin.label}のコメントを開く`
+                        }
+                        aria-pressed={entries.some(
+                          (entry) => entry.id === selected,
+                        )}
+                        aria-expanded={multiple ? openGroup === key : undefined}
+                        style={pointStyle(pin.position)}
+                        onClick={() =>
+                          multiple
+                            ? setOpenGroup(openGroup === key ? "" : key)
+                            : focusItem(pin.id, "card")
+                        }
+                      >
+                        {multiple ? `${entries.length}件` : pin.label}
+                      </button>
+                    );
+                  })}
                 {position && (
                   <span
                     className="document-note-pin pending"
@@ -469,7 +503,7 @@ export function DocumentPage({
                   className="quiet-button"
                   onClick={() => focusItem(`ai-${index}`, "pin")}
                 >
-                  <LocateFixed size={14} /> AI{index + 1}の位置へ
+                  <LocateFixed size={14} /> {aiLabels.get(index)}の位置へ
                 </button>
               )}
             </article>

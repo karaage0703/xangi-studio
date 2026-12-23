@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
-import { resolve, extname } from "node:path";
+import { resolve, extname, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { ApiError } from "./store.mjs";
 const execute = promisify(execFile);
@@ -105,13 +105,19 @@ export async function exportGoogleDocument(
   input,
   dir,
   {
+    gws = process.env.XANGI_REVIEW_GWS,
     account = process.env.XANGI_REVIEW_GOOGLE_ACCOUNT ||
-      process.env.GOG_ACCOUNT,
-    runner = googleRunner,
+      (gws ? undefined : process.env.GOG_ACCOUNT),
+    runner = gws ? execute : googleRunner,
   } = {},
 ) {
   const source = parseGoogleDocument(input);
-  const executable = process.env.XANGI_REVIEW_GOG ?? "gog";
+  const executable = gws || process.env.XANGI_REVIEW_GOG || "gog";
+  if (gws && !account?.trim())
+    throw new ApiError(
+      503,
+      "gwsの利用にはXANGI_REVIEW_GOOGLE_ACCOUNTを指定してください。",
+    );
   if (account === undefined) {
     let accounts;
     try {
@@ -124,7 +130,8 @@ export async function exportGoogleDocument(
       accounts = (raw.accounts ?? [])
         .filter((a) => a.services?.includes("drive") && a.email)
         .map((a) => a.email);
-    } catch {
+    } catch (e) {
+      checkMissingCli(e, "gog");
       throw new ApiError(
         503,
         "xangiのGoogle認証設定を読み取れません。Google Workspaceのgog設定を確認してください。",
@@ -134,6 +141,7 @@ export async function exportGoogleDocument(
     for (const email of accounts) {
       try {
         return await exportGoogleDocument(input, dir, {
+          gws,
           account: email,
           runner,
         });
@@ -150,11 +158,19 @@ export async function exportGoogleDocument(
     );
   }
   if (!account) throw new ApiError(503, "Googleアカウントが空です。");
-  const args = ["--account", account, "--no-input"];
+  const args = ["--account", account, gws ? "--" : "--no-input"];
   try {
     const { stdout } = await runner(
       executable,
-      [...args, "--json", "--results-only", "drive", "get", source.id],
+      gws
+        ? [
+            ...args,
+            "drive",
+            "get_file_metadata",
+            "--fileId=" + source.id,
+            "--excludeContentSnippets",
+          ]
+        : [...args, "--json", "--results-only", "drive", "get", source.id],
       { timeout: 30_000, maxBuffer: 512 * 1024 },
     );
     const raw = JSON.parse(stdout);
@@ -180,7 +196,7 @@ export async function exportGoogleDocument(
         415,
         "URLとGoogle資料の形式が一致しません。スライドまたはドキュメントを指定してください。",
       );
-    if (Number(metadata.size) > MAX_BYTES)
+    if (Number(metadata.size ?? metadata.fileSize) > MAX_BYTES)
       throw new ApiError(413, "Google資料の上限は100MBです。");
     let output = resolve(
       dir,
@@ -188,15 +204,25 @@ export async function exportGoogleDocument(
     );
     await runner(
       executable,
-      [
-        ...args,
-        "drive",
-        "download",
-        source.id,
-        ...(officeFormat ? [] : ["--format", "pdf"]),
-        "--out",
-        output,
-      ],
+      gws
+        ? [
+            ...args,
+            "drive",
+            "download_file_content",
+            "--fileId=" + source.id,
+            ...(officeFormat ? [] : ["--exportMimeType=application/pdf"]),
+            "--destinationPath",
+            output,
+          ]
+        : [
+            ...args,
+            "drive",
+            "download",
+            source.id,
+            ...(officeFormat ? [] : ["--format", "pdf"]),
+            "--out",
+            output,
+          ],
       { timeout: 60_000, maxBuffer: 512 * 1024 },
     );
     if ((await stat(output)).size > MAX_BYTES)
@@ -213,22 +239,91 @@ export async function exportGoogleDocument(
     }
     return {
       bytes: await readFile(output),
-      title: String(metadata.name ?? source.id).slice(0, 150),
+      title: String(metadata.name ?? metadata.title ?? source.id).slice(0, 150),
       sourceUrl: source.url,
       source: source.kind === "presentation" ? "Google Slides" : "Google Docs",
     };
   } catch (e) {
     if (e instanceof ApiError) throw e;
+    const cli = gws ? "gws" : "gog";
+    checkMissingCli(e, cli);
     const detail = String(e.stderr ?? "");
+    if (/argument_not_allowed|operation_not_allowed/i.test(detail))
+      throw new ApiError(
+        503,
+        "gwsのDrive操作または出力先引数が許可されていません。",
+      );
+    if (/policy_restricted/i.test(detail))
+      throw new ApiError(
+        422,
+        "Googleのデータ保護ポリシーにより取得できません。",
+      );
+    if (/approval_required/i.test(detail))
+      throw new ApiError(422, "Google側で読み取りの承認が必要です。");
+    if (/auth_scope_required/i.test(detail))
+      throw new ApiError(
+        422,
+        "Google Driveの読み取りスコープを確認してください。",
+      );
+    if (
+      /invalid_grant|unauthorized|401|expired|revoked|auth_required/i.test(
+        detail,
+      )
+    )
+      throw new ApiError(
+        422,
+        `Google認証が失効または未設定です。設定アカウントで${cli}を再認証してください。`,
+      );
+    if (/403|404|notFound|permission/i.test(detail))
+      throw new ApiError(
+        422,
+        "Google資料の閲覧・ダウンロード権限がありません。共有設定を確認してください。",
+      );
     throw new ApiError(
       422,
-      e.code === "ENOENT"
-        ? "gogが見つかりません。Google取り込み用CLIを設定してください。"
-        : /invalid_grant|unauthorized|401|expired|revoked/i.test(detail)
-          ? "Google認証が失効しています。設定アカウントでgogを再認証してください。"
-          : /403|404|notFound|permission/i.test(detail)
-            ? "Google資料の閲覧・ダウンロード権限がありません。共有設定を確認してください。"
-            : "Google資料を取得できません。認証・接続・Google側のPDF出力上限を確認してください。",
+      "Google資料を取得できません。認証・接続・Google側のPDF出力上限を確認してください。",
     );
   }
+}
+
+function checkMissingCli(error, cli) {
+  if (
+    (error.code === "ENOENT" &&
+      error.syscall !== "stat" &&
+      error.syscall !== "open") ||
+    error.code === 127 ||
+    /gwscli.*見つかりません/.test(error.stderr ?? "")
+  )
+    throw new ApiError(
+      503,
+      `${cli}の実行に必要なCLIが見つかりません。Google取り込み用の設定を確認してください。`,
+    );
+}
+
+// Resolve both values together so credentials cannot leak across instances.
+export async function managedGoogleOptions(dataDir, env = process.env) {
+  if (env.XANGI_REVIEW_GWS || env.XANGI_REVIEW_GOG) return {};
+  let raw;
+  try {
+    raw = await readFile(resolve(dataDir, "google.json"), "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return {};
+    throw new ApiError(503, "Studioのgoogle.jsonを読み取れません。");
+  }
+  try {
+    const { gws, account } = JSON.parse(raw);
+    if (
+      typeof gws === "string" &&
+      isAbsolute(gws) &&
+      typeof account === "string" &&
+      account.trim()
+    )
+      return { gws, account: account.trim() };
+  } catch {
+    // Never expose the file contents or parser error to the client.
+  }
+  throw new ApiError(
+    503,
+    "Studioのgoogle.jsonにgwsの絶対パスとaccountを指定してください。",
+  );
 }

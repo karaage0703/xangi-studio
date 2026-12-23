@@ -102,7 +102,7 @@ References: <https://developers.notion.com/reference/post-page>, <https://develo
 
 ## Document conversion and independent reviews
 
-`document-sources.mjs` converts Office files through an isolated LibreOffice profile with macros disabled, validates format signatures and preserves originals. Google URLs are restricted to docs.google.com document/presentation paths; only the ID is passed to gog with an explicit account for metadata lookup and PDF export. No arbitrary URL fetching occurs. Conversion and export use 202 jobs.
+`document-sources.mjs` converts Office files through an isolated LibreOffice profile with macros disabled, validates format signatures and preserves originals. Google URLs are restricted to docs.google.com document/presentation paths; only the ID is passed to the gws launcher or gog with an explicit account for metadata lookup and PDF export. No arbitrary URL fetching occurs. Conversion and export use 202 jobs.
 
 Review deduplication uses revision plus reviewer ID. Sessions are independent; serialized store writes preserve reviewer-specific results, and display findings include reviewer names. Completion order does not discard another reviewer's findings. The UI shows each reviewer's latest job and reloads results after each completion. Reviews start only on explicit request.
 

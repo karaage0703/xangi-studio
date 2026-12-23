@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import {
   parseGoogleDocument,
+  managedGoogleOptions,
   exportGoogleDocument,
   officeToPdf,
 } from "../server/document-sources.mjs";
@@ -163,4 +164,113 @@ test("Google editor URLs can refer to original Office files", async (t) => {
       original,
     );
   }
+});
+
+test("gws uses the selected launcher and account for native exports", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "studio-gws-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const kind of ["presentation", "document"]) {
+    const calls = [];
+    const runner = async (cmd, args) => {
+      assert.equal(cmd, "gws-team");
+      assert.deepEqual(args.slice(0, 4), [
+        "--account",
+        "user@example.com",
+        "--",
+        "drive",
+      ]);
+      assert.ok(args.includes("--fileId=-id"));
+      calls.push(args[4]);
+      if (args[4] === "get_file_metadata") {
+        assert.ok(args.includes("--excludeContentSnippets"));
+        return {
+          stdout: JSON.stringify({
+            title: "Sample",
+            mimeType: "application/vnd.google-apps." + kind,
+          }),
+        };
+      }
+      assert.ok(args.includes("--exportMimeType=application/pdf"));
+      await writeFile(args[args.indexOf("--destinationPath") + 1], samplePdf());
+    };
+    const result = await exportGoogleDocument(
+      `https://docs.google.com/${kind}/d/-id/edit`,
+      dir,
+      { gws: "gws-team", account: "user@example.com", runner },
+    );
+    assert.equal(result.title, "Sample");
+    assert.deepEqual(result.bytes, samplePdf());
+    assert.deepEqual(calls, ["get_file_metadata", "download_file_content"]);
+  }
+});
+
+test("gws never falls back to another account and separates configuration and access errors", async () => {
+  const url = "https://docs.google.com/document/d/id/edit";
+  for (const [error, pattern] of [
+    [{ code: "ENOENT" }, /gws.*見つかりません/],
+    [{ stderr: "auth_required: secret" }, /再認証/],
+    [{ stderr: "permission_denied: secret" }, /権限/],
+    [{ stderr: "policy_restricted: secret" }, /ポリシー/],
+    [{ stderr: "argument_not_allowed: secret" }, /引数/],
+  ]) {
+    let count = 0;
+    await assert.rejects(
+      exportGoogleDocument(url, ".", {
+        gws: "gws-team",
+        account: "user@example.com",
+        runner: async () => {
+          count++;
+          throw error;
+        },
+      }),
+      (e) => pattern.test(e.message) && !e.message.includes("secret"),
+    );
+    assert.equal(count, 1);
+  }
+  await assert.rejects(
+    exportGoogleDocument(url, ".", { gws: "gws-team", account: "" }),
+    /XANGI_REVIEW_GOOGLE_ACCOUNT/,
+  );
+  await assert.rejects(
+    exportGoogleDocument(url, ".", {
+      gws: "gws-team",
+      account: "user@example.com",
+      runner: async () => ({
+        stdout: JSON.stringify({
+          mimeType: "application/vnd.google-apps.document",
+          fileSize: "104857601",
+        }),
+      }),
+    }),
+    { status: 413 },
+  );
+});
+
+test("managed Google settings stay local to the instance and reject partial configuration", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "studio-config-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "google.json");
+  assert.deepEqual(await managedGoogleOptions(dir, {}), {});
+  for (const raw of [
+    "secret",
+    '{"gws":"/bin/test"}',
+    '{"gws":"relative","account":"secret"}',
+  ]) {
+    await writeFile(file, raw);
+    await assert.rejects(
+      managedGoogleOptions(dir, {}),
+      (e) => e.status === 503 && !e.message.includes("secret"),
+    );
+  }
+  const config = { gws: "/opt/gws-team", account: "test@example.com" };
+  await writeFile(file, JSON.stringify(config));
+  assert.deepEqual(await managedGoogleOptions(dir, {}), config);
+  assert.deepEqual(
+    await managedGoogleOptions(dir, { XANGI_REVIEW_GOG: "gog" }),
+    {},
+  );
+  assert.deepEqual(
+    await managedGoogleOptions(dir, { XANGI_REVIEW_GWS: "another" }),
+    {},
+  );
 });

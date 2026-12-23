@@ -245,6 +245,17 @@ const proxy = http.createServer(async (req, res) => {
                       },
                     ]
                   : []),
+                ...(process.env.DOCUMENT_PIN_LABEL_FIXTURE &&
+                r.document?.page === 2
+                  ? [
+                      {
+                        heading: "ページ全体への指摘",
+                        summary: "位置なし",
+                        review: "全体を確認しました。",
+                        severity: "info",
+                      },
+                    ]
+                  : []),
                 {
                   heading: `${r.document?.page ?? 1}ページの確認`,
                   summary: "ページ内容",
